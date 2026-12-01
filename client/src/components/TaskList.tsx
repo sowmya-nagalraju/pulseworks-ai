@@ -1,13 +1,33 @@
 
-import { Search, Trash2, Pencil, CalendarDays } from 'lucide-react'
+import {
+  Search,
+  Trash2,
+  Pencil,
+  CalendarDays,
+  ImagePlus,
+  ExternalLink,
+} from 'lucide-react'
+
 import { useMemo, useState } from 'react'
-import type { Task, TaskStatus } from '../types/task'
+import type { ChangeEvent } from 'react'
+
+import type {
+  Task,
+  TaskStatus,
+  TaskAttachment,
+} from '../types/task'
+
+import { uploadTaskAttachment } from '../services/attachmentApi'
 
 interface TaskListProps {
   tasks: Task[]
   onStatusChange: (id: string, status: TaskStatus) => void
   onDelete: (id: string) => void
   onEdit: (task: Task) => void
+  onAttachmentUploaded: (
+    taskId: string,
+    attachment: TaskAttachment
+  ) => void
 }
 
 function TaskList({
@@ -15,10 +35,14 @@ function TaskList({
   onStatusChange,
   onDelete,
   onEdit,
+  onAttachmentUploaded,
 }: TaskListProps) {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
   const [priorityFilter, setPriorityFilter] = useState('All')
+
+  const [uploadingTaskId, setUploadingTaskId] = useState<string | null>(null)
+  const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({})
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((task) => {
@@ -42,6 +66,66 @@ function TaskList({
     High: 'bg-red-50 text-red-600',
   }
 
+  const handleFileChange = async (
+    taskId: string,
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0]
+
+    if (!file) return
+
+    // Allow only supported image formats.
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'image/gif',
+    ]
+
+    if (!allowedTypes.includes(file.type)) {
+      setUploadErrors((current) => ({
+        ...current,
+        [taskId]: 'Only JPEG, PNG, WEBP, and GIF images are allowed.',
+      }))
+      event.target.value = ''
+      return
+    }
+
+    // Enforce the 5 MB limit before sending the file.
+    if (file.size > 5 * 1024 * 1024) {
+      setUploadErrors((current) => ({
+        ...current,
+        [taskId]: 'Image size must not exceed 5 MB.',
+      }))
+      event.target.value = ''
+      return
+    }
+
+    try {
+      setUploadingTaskId(taskId)
+
+      setUploadErrors((current) => ({
+        ...current,
+        [taskId]: '',
+      }))
+
+      const attachment = await uploadTaskAttachment(taskId, file)
+
+      onAttachmentUploaded(taskId, attachment)
+    } catch (error) {
+      setUploadErrors((current) => ({
+        ...current,
+        [taskId]:
+          error instanceof Error
+            ? error.message
+            : 'Image upload failed. Please try again.',
+      }))
+    } finally {
+      setUploadingTaskId(null)
+      event.target.value = ''
+    }
+  }
+
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div className="flex flex-col gap-3 border-b border-slate-100 p-5 lg:flex-row">
@@ -50,6 +134,7 @@ function TaskList({
             size={18}
             className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
           />
+
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -100,6 +185,7 @@ function TaskList({
                   <h3 className="font-semibold text-slate-900">
                     {task.title}
                   </h3>
+
                   <span
                     className={`rounded-full px-2.5 py-1 text-xs font-semibold ${priorityStyle[task.priority]}`}
                   >
@@ -115,10 +201,72 @@ function TaskList({
 
                 <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-400">
                   <span>Assigned to: {task.assignedTo}</span>
+
                   <span className="flex items-center gap-1">
                     <CalendarDays size={13} />
                     {task.dueDate}
                   </span>
+                </div>
+
+                {/* Existing attachments */}
+                {task.attachments && task.attachments.length > 0 && (
+                  <div className="mt-4 space-y-2">
+                    <p className="text-xs font-semibold text-slate-600">
+                      Attachments ({task.attachments.length})
+                    </p>
+
+                    <div className="flex flex-wrap gap-3">
+                      {task.attachments.map((attachment) => (
+                        <a
+                          key={attachment.publicId}
+                          href={attachment.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-indigo-600 transition hover:bg-indigo-50"
+                        >
+                          <ImagePlus size={14} />
+                          <span className="max-w-40 truncate">
+                            {attachment.originalName}
+                          </span>
+                          <ExternalLink size={12} />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Upload control */}
+                <div className="mt-4">
+                  <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-100">
+                    <ImagePlus size={15} />
+
+                    {uploadingTaskId === task.id
+                      ? 'Uploading...'
+                      : 'Add Image'}
+
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      disabled={uploadingTaskId !== null}
+                      onChange={(event) =>
+                        void handleFileChange(task.id, event)
+                      }
+                      className="hidden"
+                    />
+                  </label>
+
+                  <p className="mt-1 text-xs text-slate-400">
+                    JPEG, PNG, WEBP or GIF · Maximum 5 MB
+                  </p>
+
+                  {uploadErrors[task.id] && (
+                    <p
+                      role="alert"
+                      className="mt-2 text-xs text-red-600"
+                    >
+                      {uploadErrors[task.id]}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -126,7 +274,10 @@ function TaskList({
                 <select
                   value={task.status}
                   onChange={(event) =>
-                    onStatusChange(task.id, event.target.value as TaskStatus)
+                    onStatusChange(
+                      task.id,
+                      event.target.value as TaskStatus
+                    )
                   }
                   className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium"
                   aria-label={`Status for ${task.title}`}

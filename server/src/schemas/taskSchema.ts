@@ -33,6 +33,12 @@ export const createTaskSchema = z
       .or(z.iso.date())
       .transform((value) => new Date(value)),
 
+    assigneeName: z
+      .string()
+      .trim()
+      .max(100, 'Assignee name cannot exceed 100 characters')
+      .default(''),
+
     assignedTo: z
       .string()
       .regex(/^[a-f\d]{24}$/i, 'Invalid assigned user ID')
@@ -43,18 +49,9 @@ export const createTaskSchema = z
 
 export const updateTaskSchema = z
   .object({
-    title: z
-      .string()
-      .trim()
-      .min(3)
-      .max(80)
-      .optional(),
+    title: z.string().trim().min(3).max(80).optional(),
 
-    description: z
-      .string()
-      .trim()
-      .max(300)
-      .optional(),
+    description: z.string().trim().max(300).optional(),
 
     priority: z.enum(taskPriorities).optional(),
 
@@ -65,6 +62,12 @@ export const updateTaskSchema = z
       .datetime({ offset: true })
       .or(z.iso.date())
       .transform((value) => new Date(value))
+      .optional(),
+
+    assigneeName: z
+      .string()
+      .trim()
+      .max(100)
       .optional(),
 
     assignedTo: z

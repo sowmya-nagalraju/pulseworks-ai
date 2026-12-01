@@ -9,13 +9,18 @@ import type {
   Task,
   TaskFormData,
   TaskStatus,
+  TaskAttachment,
 } from '../types/task'
 
 interface TasksProps {
   tasks: Task[]
-  onSaveTask: (task: Task) => void
+  onSaveTask: (task: Task) => Promise<void>
   onStatusChange: (id: string, status: TaskStatus) => void
   onDelete: (id: string) => void
+  onAttachmentUploaded: (
+    taskId: string,
+    attachment: TaskAttachment
+  ) => void
   openCreateForm: boolean
   onCreateFormOpened: () => void
 }
@@ -25,6 +30,7 @@ function Tasks({
   onSaveTask,
   onStatusChange,
   onDelete,
+  onAttachmentUploaded,
   openCreateForm,
   onCreateFormOpened,
 }: TasksProps) {
@@ -39,7 +45,7 @@ function Tasks({
     }
   }, [openCreateForm, onCreateFormOpened])
 
-  const handleSaveTask = (data: TaskFormData) => {
+  const handleSaveTask = async (data: TaskFormData): Promise<void> => {
     const taskToSave: Task = editingTask
       ? {
           ...editingTask,
@@ -47,11 +53,13 @@ function Tasks({
         }
       : {
           ...data,
-          id: crypto.randomUUID(),
+          id: '',
           createdAt: new Date().toISOString(),
+          attachments: [],
         }
 
-    onSaveTask(taskToSave)
+    await onSaveTask(taskToSave)
+
     setEditingTask(null)
     setFormOpen(false)
   }
@@ -136,6 +144,7 @@ function Tasks({
         onStatusChange={onStatusChange}
         onDelete={onDelete}
         onEdit={handleEdit}
+        onAttachmentUploaded={onAttachmentUploaded}
       />
 
       {formOpen && (

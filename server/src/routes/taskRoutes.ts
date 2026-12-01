@@ -1,5 +1,5 @@
-
 import { Router } from 'express'
+import { validateImageSignature } from '../middleware/validateImageSignature.js'
 
 import {
   createTask,
@@ -9,7 +9,12 @@ import {
   deleteTask,
 } from '../controllers/taskController.js'
 
+import {
+  uploadTaskAttachment,
+} from '../controllers/attachmentController.js'
+
 import { validateBody } from '../middleware/validateRequest.js'
+import { uploadImage } from '../middleware/uploadMiddleware.js'
 
 import {
   createTaskSchema,
@@ -40,5 +45,13 @@ router.patch(
 
 // DELETE /api/tasks/:id
 router.delete('/:id', deleteTask)
+
+// POST /api/tasks/:id/attachments
+router.post(
+  '/:id/attachments',
+  uploadImage.single('file'),
+  validateImageSignature,
+  uploadTaskAttachment
+)
 
 export default router

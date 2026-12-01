@@ -1,13 +1,14 @@
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { X, ClipboardList } from 'lucide-react'
+
 import { taskSchema } from '../schemas/taskSchema'
 import type { Task, TaskFormData } from '../types/task'
 
 interface TaskFormProps {
-  onAddTask: (data: TaskFormData) => void
+  onAddTask: (data: TaskFormData) => Promise<void>
   onClose: () => void
   initialData?: Task | null
 }
@@ -17,11 +18,13 @@ function TaskForm({
   onClose,
   initialData = null,
 }: TaskFormProps) {
+  const [submitError, setSubmitError] = useState('')
+
   const {
     register,
     handleSubmit,
     reset,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<TaskFormData>({
     resolver: zodResolver(taskSchema),
     defaultValues: {
@@ -35,6 +38,8 @@ function TaskForm({
   })
 
   useEffect(() => {
+    setSubmitError('')
+
     if (initialData) {
       reset({
         title: initialData.title,
@@ -62,9 +67,19 @@ function TaskForm({
   const labelClass =
     'mb-2 block text-sm font-medium text-slate-700'
 
-  const onSubmit = (data: TaskFormData) => {
-    onAddTask(data)
-    onClose()
+  const onSubmit = async (data: TaskFormData) => {
+    setSubmitError('')
+
+    try {
+      await onAddTask(data)
+      onClose()
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? error.message
+          : 'Unable to save the task. Please try again.'
+      )
+    }
   }
 
   return (
@@ -75,10 +90,12 @@ function TaskForm({
             <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600">
               <ClipboardList size={21} />
             </div>
+
             <div>
               <h2 className="text-lg font-bold text-slate-900">
                 {initialData ? 'Edit Task' : 'Create New Task'}
               </h2>
+
               <p className="text-xs text-slate-500">
                 {initialData
                   ? 'Update the task details below.'
@@ -90,20 +107,26 @@ function TaskForm({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+            disabled={isSubmitting}
+            className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <X size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5 p-6">
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          className="space-y-5 p-6"
+        >
           <div>
             <label className={labelClass}>Task Title *</label>
+
             <input
               {...register('title')}
               placeholder="e.g. Complete dashboard design"
               className={inputClass}
             />
+
             {errors.title && (
               <p className="mt-1 text-xs text-red-500">
                 {errors.title.message}
@@ -113,12 +136,14 @@ function TaskForm({
 
           <div>
             <label className={labelClass}>Description</label>
+
             <textarea
               {...register('description')}
               rows={3}
               placeholder="Describe what needs to be completed..."
               className={inputClass}
             />
+
             {errors.description && (
               <p className="mt-1 text-xs text-red-500">
                 {errors.description.message}
@@ -129,6 +154,7 @@ function TaskForm({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Priority</label>
+
               <select {...register('priority')} className={inputClass}>
                 <option value="Low">Low</option>
                 <option value="Medium">Medium</option>
@@ -138,6 +164,7 @@ function TaskForm({
 
             <div>
               <label className={labelClass}>Status</label>
+
               <select {...register('status')} className={inputClass}>
                 <option value="Todo">To Do</option>
                 <option value="In Progress">In Progress</option>
@@ -149,11 +176,13 @@ function TaskForm({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Due Date *</label>
+
               <input
                 type="date"
                 {...register('dueDate')}
                 className={inputClass}
               />
+
               {errors.dueDate && (
                 <p className="mt-1 text-xs text-red-500">
                   {errors.dueDate.message}
@@ -163,11 +192,13 @@ function TaskForm({
 
             <div>
               <label className={labelClass}>Assigned To *</label>
+
               <input
                 {...register('assignedTo')}
                 placeholder="Team member name"
                 className={inputClass}
               />
+
               {errors.assignedTo && (
                 <p className="mt-1 text-xs text-red-500">
                   {errors.assignedTo.message}
@@ -176,20 +207,35 @@ function TaskForm({
             </div>
           </div>
 
+          {submitError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+            >
+              {submitError}
+            </div>
+          )}
+
           <div className="flex justify-end gap-3 border-t border-slate-100 pt-5">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+              disabled={isSubmitting}
+              className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Cancel
             </button>
 
             <button
               type="submit"
-              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+              disabled={isSubmitting}
+              className="rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {initialData ? 'Save Changes' : 'Create Task'}
+              {isSubmitting
+                ? 'Saving...'
+                : initialData
+                  ? 'Save Changes'
+                  : 'Create Task'}
             </button>
           </div>
         </form>

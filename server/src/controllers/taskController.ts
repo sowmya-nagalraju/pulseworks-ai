@@ -18,7 +18,8 @@ export const createTask: RequestHandler = async (req, res) => {
     priority: taskData.priority,
     status: taskData.status,
     dueDate: taskData.dueDate,
-    assignedTo: null,
+    assigneeName: taskData.assigneeName,
+    assignedTo: taskData.assignedTo ?? null,
     createdBy: null,
   })
 
