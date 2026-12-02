@@ -1,10 +1,13 @@
 
 import { Schema, model } from 'mongoose'
 
+export type UserRole = 'admin' | 'member' | 'manager'
+
 export interface IUser {
   name: string
   email: string
-  role: 'admin' | 'manager' | 'member'
+  passwordHash?: string
+  role: UserRole
   isActive: boolean
   createdAt?: Date
   updatedAt?: Date
@@ -30,9 +33,15 @@ const userSchema = new Schema<IUser>(
       match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
     },
 
+    passwordHash: {
+      type: String,
+      required: true,
+      select: false,
+    },
+
     role: {
       type: String,
-      enum: ['admin', 'manager', 'member'],
+      enum: ['admin', 'member', 'manager'],
       default: 'member',
       required: true,
     },

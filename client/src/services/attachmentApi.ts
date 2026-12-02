@@ -31,6 +31,7 @@ export async function uploadTaskAttachment(
     `${API_BASE_URL}/tasks/${taskId}/attachments`,
     {
       method: 'POST',
+      credentials: 'include',
       body: formData,
     }
   )

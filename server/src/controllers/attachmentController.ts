@@ -1,3 +1,4 @@
+
 import type { RequestHandler } from 'express'
 import mongoose from 'mongoose'
 
@@ -11,6 +12,16 @@ export const uploadTaskAttachment: RequestHandler = async (
   res
 ) => {
   const taskId = req.params.id
+  const currentUser = req.user
+
+  // Require authentication
+  if (!currentUser) {
+    res.status(401).json({
+      success: false,
+      message: 'Authentication required',
+    })
+    return
+  }
 
   // Validate task ID
   if (!mongoose.isValidObjectId(taskId)) {
@@ -30,8 +41,23 @@ export const uploadTaskAttachment: RequestHandler = async (
     return
   }
 
-  // Find the task before uploading to avoid orphaned cloud files
-  const task = await Task.findById(taskId)
+  // Admins can access all tasks.
+  // Members can access tasks they created or are assigned to.
+  const accessFilter =
+    currentUser.role === 'admin'
+      ? {}
+      : {
+          $or: [
+            { createdBy: currentUser._id },
+            { assignedTo: currentUser._id },
+          ],
+        }
+
+  // Find an accessible task before uploading
+  const task = await Task.findOne({
+    _id: taskId,
+    ...accessFilter,
+  })
 
   if (!task) {
     res.status(404).json({

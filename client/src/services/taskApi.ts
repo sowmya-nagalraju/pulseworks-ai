@@ -57,9 +57,12 @@ async function request<T>(
 ): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
+    credentials: 'include',
     headers: {
       Accept: 'application/json',
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(options.body
+        ? { 'Content-Type': 'application/json' }
+        : {}),
       ...options.headers,
     },
   })
@@ -75,7 +78,10 @@ async function request<T>(
 
 export async function fetchTasks(): Promise<Task[]> {
   const response = await fetch(`${API_BASE_URL}/tasks`, {
-    headers: { Accept: 'application/json' },
+    credentials: 'include',
+    headers: {
+      Accept: 'application/json',
+    },
   })
 
   const result = (await response.json()) as ApiResponse<BackendTask[]>

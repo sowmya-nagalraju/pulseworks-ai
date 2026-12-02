@@ -2,28 +2,27 @@
 import { Router } from 'express'
 
 import {
-  createUser,
   getAllUsers,
   getUserById,
   updateUser,
   deleteUser,
 } from '../controllers/userController.js'
 
+import {
+  authenticate,
+  requireAdmin,
+} from '../middleware/authMiddleware.js'
+
 import { validateBody } from '../middleware/validateRequest.js'
 
 import {
-  createUserSchema,
   updateUserSchema,
 } from '../schemas/userSchema.js'
 
 const router = Router()
 
-// POST /api/users
-router.post(
-  '/',
-  validateBody(createUserSchema),
-  createUser
-)
+// All user-management routes require authentication and admin access
+router.use(authenticate, requireAdmin)
 
 // GET /api/users
 router.get('/', getAllUsers)

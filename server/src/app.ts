@@ -3,11 +3,13 @@ import express from 'express'
 import helmet from 'helmet'
 import cors from 'cors'
 import morgan from 'morgan'
+import cookieParser from 'cookie-parser'
 
 import { env } from './config/env.js'
 
 import taskRoutes from './routes/taskRoutes.js'
 import userRoutes from './routes/userRoutes.js'
+import authRoutes from './routes/authRoutes.js'
 
 import { notFoundMiddleware } from './middleware/notFoundMiddleware.js'
 import { errorMiddleware } from './middleware/errorMiddleware.js'
@@ -41,6 +43,9 @@ app.use(
 app.use(express.json({ limit: '10kb' }))
 app.use(express.urlencoded({ extended: false, limit: '10kb' }))
 
+// Parse HttpOnly authentication cookies
+app.use(cookieParser())
+
 // HTTP request logging
 if (env.NODE_ENV === 'development') {
   app.use(morgan('dev'))
@@ -54,7 +59,8 @@ app.get('/api/health', (_req, res) => {
     timestamp: new Date().toISOString(),
   })
 })
-
+// Authentication API routes
+app.use('/api/auth', authRoutes)
 // Task API routes
 app.use('/api/tasks', taskRoutes)
 

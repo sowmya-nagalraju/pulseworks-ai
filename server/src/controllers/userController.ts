@@ -5,27 +5,8 @@ import mongoose from 'mongoose'
 import { User } from '../models/User.js'
 
 import type {
-  CreateUserInput,
   UpdateUserInput,
 } from '../schemas/userSchema.js'
-
-// CREATE USER
-export const createUser: RequestHandler = async (req, res) => {
-  const userData = req.body as CreateUserInput
-
-  const user = await User.create({
-    name: userData.name,
-    email: userData.email,
-    role: 'member',
-    isActive: true,
-  })
-
-  res.status(201).json({
-    success: true,
-    message: 'User created successfully',
-    data: user,
-  })
-}
 
 // GET ALL USERS
 export const getAllUsers: RequestHandler = async (_req, res) => {
@@ -118,6 +99,14 @@ export const deleteUser: RequestHandler = async (req, res) => {
     res.status(400).json({
       success: false,
       message: 'Invalid user ID',
+    })
+    return
+  }
+
+  if (req.user?._id.toString() === userId) {
+    res.status(400).json({
+      success: false,
+      message: 'You cannot delete your own administrator account',
     })
     return
   }

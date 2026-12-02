@@ -1,3 +1,4 @@
+
 import dotenv from 'dotenv'
 import { z } from 'zod'
 
@@ -29,6 +30,14 @@ const envSchema = z.object({
   CLOUDINARY_API_SECRET: z
     .string()
     .min(1, 'Cloudinary API secret is required'),
+
+  JWT_SECRET: z
+    .string()
+    .regex(/^[a-fA-F0-9]{128}$/, 'JWT_SECRET must be a 64-byte hexadecimal secret'),
+
+  JWT_EXPIRES_IN: z
+    .string()
+    .default('1d'),
 })
 
 const parsedEnv = envSchema.safeParse(process.env)

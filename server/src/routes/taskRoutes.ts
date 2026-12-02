@@ -1,4 +1,6 @@
+
 import { Router } from 'express'
+
 import { validateImageSignature } from '../middleware/validateImageSignature.js'
 
 import {
@@ -16,12 +18,17 @@ import {
 import { validateBody } from '../middleware/validateRequest.js'
 import { uploadImage } from '../middleware/uploadMiddleware.js'
 
+import { authenticate } from '../middleware/authMiddleware.js'
+
 import {
   createTaskSchema,
   updateTaskSchema,
 } from '../schemas/taskSchema.js'
 
 const router = Router()
+
+// All task routes require authentication
+router.use(authenticate)
 
 // POST /api/tasks
 router.post(

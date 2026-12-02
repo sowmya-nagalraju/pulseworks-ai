@@ -9,6 +9,10 @@ import Dashboard from './pages/Dashboard'
 import Tasks from './pages/Tasks'
 import Analytics from './pages/Analytics'
 import Settings from './pages/Settings'
+import Login from './pages/Login'
+import Register from './pages/Register'
+
+import { useAuth } from './context/AuthContext'
 
 import {
   fetchTasks,
@@ -21,6 +25,14 @@ import type { Task, TaskAttachment } from './types/task'
 import type { CreateTaskPayload } from './services/taskApi'
 
 function App() {
+  const {
+    user,
+    isLoading: isAuthLoading,
+    logout,
+  } = useAuth()
+
+  const [showRegister, setShowRegister] = useState(false)
+
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [activePage, setActivePage] = useState('Dashboard')
   const [openCreateForm, setOpenCreateForm] = useState(false)
@@ -29,28 +41,54 @@ function App() {
   const [isLoadingTasks, setIsLoadingTasks] = useState(true)
   const [apiError, setApiError] = useState('')
 
-  // Load tasks from MongoDB when the application starts.
+  // Load tasks only after the authenticated session is restored.
   useEffect(() => {
+    if (isAuthLoading) {
+      return
+    }
+
+    if (!user) {
+      setTasks([])
+      setIsLoadingTasks(false)
+      setApiError('')
+      setActivePage('Dashboard')
+      setOpenCreateForm(false)
+      return
+    }
+
+    let cancelled = false
+
     const loadTasks = async () => {
       try {
         setIsLoadingTasks(true)
         setApiError('')
 
         const fetchedTasks = await fetchTasks()
-        setTasks(fetchedTasks)
+
+        if (!cancelled) {
+          setTasks(fetchedTasks)
+        }
       } catch (error) {
-        setApiError(
-          error instanceof Error
-            ? error.message
-            : 'Unable to load tasks from the server.'
-        )
+        if (!cancelled) {
+          setApiError(
+            error instanceof Error
+              ? error.message
+              : 'Unable to load tasks from the server.'
+          )
+        }
       } finally {
-        setIsLoadingTasks(false)
+        if (!cancelled) {
+          setIsLoadingTasks(false)
+        }
       }
     }
 
     void loadTasks()
-  }, [])
+
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id, isAuthLoading])
 
   const handleCreateNew = () => {
     setActivePage('My Tasks')
@@ -227,16 +265,51 @@ function App() {
     }
   }
 
+  // Wait until the authentication provider checks the existing cookie.
+  if (isAuthLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0B1426]">
+        <div className="text-center">
+          <div className="mx-auto h-12 w-12 animate-spin rounded-full border-4 border-slate-600 border-t-indigo-500" />
+
+          <p className="mt-5 text-sm font-medium text-slate-300">
+            Restoring your secure session...
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  // Show authentication pages when no valid session exists.
+  if (!user) {
+    return showRegister ? (
+      <Register
+        onShowLogin={() => setShowRegister(false)}
+      />
+    ) : (
+      <Login
+        onShowRegister={() => setShowRegister(true)}
+      />
+    )
+  }
+
+  // Render the authenticated workspace.
   return (
     <div className="min-h-screen bg-slate-50">
-      <Navbar />
+      <Navbar
+        user={user}
+        onLogout={logout}
+      />
 
       <div className="flex">
         <Sidebar
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           activeItem={activePage}
-          onNavigate={setActivePage}
+          onNavigate={(page) => {
+            setActivePage(page)
+            setSidebarOpen(false)
+          }}
         />
 
         <main className="min-w-0 flex-1 px-4 py-8 md:px-8">
