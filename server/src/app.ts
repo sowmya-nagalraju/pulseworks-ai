@@ -10,6 +10,7 @@ import { env } from './config/env.js'
 import taskRoutes from './routes/taskRoutes.js'
 import userRoutes from './routes/userRoutes.js'
 import authRoutes from './routes/authRoutes.js'
+import aiRoutes from './routes/aiRoutes.js'
 
 import { notFoundMiddleware } from './middleware/notFoundMiddleware.js'
 import { errorMiddleware } from './middleware/errorMiddleware.js'
@@ -59,13 +60,18 @@ app.get('/api/health', (_req, res) => {
     timestamp: new Date().toISOString(),
   })
 })
+
 // Authentication API routes
 app.use('/api/auth', authRoutes)
+
 // Task API routes
 app.use('/api/tasks', taskRoutes)
 
 // User API routes
 app.use('/api/users', userRoutes)
+
+// AI API routes
+app.use('/api/ai', aiRoutes)
 
 // Handle unknown routes
 app.use(notFoundMiddleware)

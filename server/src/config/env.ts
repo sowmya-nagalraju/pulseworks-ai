@@ -33,11 +33,23 @@ const envSchema = z.object({
 
   JWT_SECRET: z
     .string()
-    .regex(/^[a-fA-F0-9]{128}$/, 'JWT_SECRET must be a 64-byte hexadecimal secret'),
+    .regex(
+      /^[a-fA-F0-9]{128}$/,
+      'JWT_SECRET must be a 64-byte hexadecimal secret'
+    ),
 
   JWT_EXPIRES_IN: z
     .string()
     .default('1d'),
+
+  OPENROUTER_API_KEY: z
+    .string()
+    .min(1, 'OpenRouter API key is required'),
+
+  OPENROUTER_MODEL: z
+    .string()
+    .min(1, 'OpenRouter model is required')
+    .default('openrouter/free'),
 })
 
 const parsedEnv = envSchema.safeParse(process.env)

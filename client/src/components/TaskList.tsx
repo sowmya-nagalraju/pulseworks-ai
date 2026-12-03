@@ -6,6 +6,9 @@ import {
   CalendarDays,
   ImagePlus,
   ExternalLink,
+  Sparkles,
+  Loader2,
+  X,
 } from 'lucide-react'
 
 import { useMemo, useState } from 'react'
@@ -18,6 +21,7 @@ import type {
 } from '../types/task'
 
 import { uploadTaskAttachment } from '../services/attachmentApi'
+import { summarizeTask } from '../services/aiApi'
 
 interface TaskListProps {
   tasks: Task[]
@@ -44,6 +48,10 @@ function TaskList({
   const [uploadingTaskId, setUploadingTaskId] = useState<string | null>(null)
   const [uploadErrors, setUploadErrors] = useState<Record<string, string>>({})
 
+  const [summarizingTaskId, setSummarizingTaskId] = useState<string | null>(null)
+  const [summaries, setSummaries] = useState<Record<string, string>>({})
+  const [summaryErrors, setSummaryErrors] = useState<Record<string, string>>({})
+
   const filteredTasks = useMemo(() => {
     return tasks.filter((task) => {
       const matchesSearch =
@@ -66,6 +74,36 @@ function TaskList({
     High: 'bg-red-50 text-red-600',
   }
 
+  const handleSummarize = async (taskId: string) => {
+    if (summarizingTaskId !== null) return
+
+    try {
+      setSummarizingTaskId(taskId)
+
+      setSummaryErrors((current) => ({
+        ...current,
+        [taskId]: '',
+      }))
+
+      const result = await summarizeTask(taskId)
+
+      setSummaries((current) => ({
+        ...current,
+        [taskId]: result.summary,
+      }))
+    } catch (error) {
+      setSummaryErrors((current) => ({
+        ...current,
+        [taskId]:
+          error instanceof Error
+            ? error.message
+            : 'Unable to generate the AI summary. Please try again.',
+      }))
+    } finally {
+      setSummarizingTaskId(null)
+    }
+  }
+
   const handleFileChange = async (
     taskId: string,
     event: ChangeEvent<HTMLInputElement>
@@ -74,7 +112,6 @@ function TaskList({
 
     if (!file) return
 
-    // Allow only supported image formats.
     const allowedTypes = [
       'image/jpeg',
       'image/png',
@@ -91,7 +128,6 @@ function TaskList({
       return
     }
 
-    // Enforce the 5 MB limit before sending the file.
     if (file.size > 5 * 1024 * 1024) {
       setUploadErrors((current) => ({
         ...current,
@@ -206,6 +242,69 @@ function TaskList({
                     <CalendarDays size={13} />
                     {task.dueDate}
                   </span>
+                </div>
+
+                {/* AI Task Summary */}
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={() => void handleSummarize(task.id)}
+                    disabled={summarizingTaskId !== null}
+                    className="inline-flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-violet-700 transition hover:bg-violet-100 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {summarizingTaskId === task.id ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Sparkles size={15} />
+                    )}
+
+                    {summarizingTaskId === task.id
+                      ? 'Generating summary...'
+                      : 'Summarize with AI'}
+                  </button>
+
+                  {summaryErrors[task.id] && (
+                    <p
+                      role="alert"
+                      className="mt-2 text-xs text-red-600"
+                    >
+                      {summaryErrors[task.id]}
+                    </p>
+                  )}
+
+                  {summaries[task.id] && (
+                    <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50 p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-sm font-semibold text-violet-800">
+                          <Sparkles size={16} />
+                          AI Task Summary
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSummaries((current) => {
+                              const updated = { ...current }
+                              delete updated[task.id]
+                              return updated
+                            })
+                          }
+                          aria-label="Close AI summary"
+                          className="rounded-md p-1 text-violet-600 hover:bg-violet-100"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+
+                      <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                        {summaries[task.id]}
+                      </p>
+
+                      <p className="mt-3 text-xs text-violet-500">
+                        AI-generated content. Review before acting on it.
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Existing attachments */}
