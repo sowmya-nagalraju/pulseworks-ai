@@ -1,4 +1,6 @@
 
+import { getSessionToken } from './authSession'
+
 export interface TaskAttachment {
   url: string
   publicId: string
@@ -27,11 +29,22 @@ export async function uploadTaskAttachment(
   const formData = new FormData()
   formData.append('file', file)
 
+  const headers = new Headers({
+    Accept: 'application/json',
+  })
+
+  const token = getSessionToken()
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
   const response = await fetch(
     `${API_BASE_URL}/tasks/${taskId}/attachments`,
     {
       method: 'POST',
-      credentials: 'include',
+      credentials: 'omit',
+      headers,
       body: formData,
     }
   )

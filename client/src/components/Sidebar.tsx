@@ -12,6 +12,7 @@ import {
   ChevronRight,
   X,
   Sparkles,
+  MessageCircle,
 } from 'lucide-react'
 
 interface SidebarProps {
@@ -24,6 +25,7 @@ interface SidebarProps {
 const navigationItems = [
   { label: 'Dashboard', icon: LayoutDashboard },
   { label: 'My Tasks', icon: CheckSquare },
+  { label: 'Chat', icon: MessageCircle },
   { label: 'Projects', icon: FolderKanban },
   { label: 'Documents', icon: FileText },
   { label: 'Team Members', icon: Users },
@@ -160,6 +162,7 @@ function Sidebar({
               `}
             >
               <Settings size={19} />
+
               <span className={collapsed ? 'md:hidden' : ''}>
                 Settings
               </span>
@@ -172,6 +175,7 @@ function Sidebar({
             <div className="rounded-xl border border-blue-500/20 bg-blue-500/10 p-4">
               <div className="flex items-center gap-2 text-blue-400">
                 <Sparkles size={17} />
+
                 <span className="text-xs font-semibold">
                   PulseWorks AI
                 </span>

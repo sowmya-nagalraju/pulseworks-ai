@@ -6,10 +6,13 @@ import { User } from '../models/User.js'
 import type { RegisterInput, LoginInput } from '../schemas/authSchema.js'
 
 import {
-  generateToken,
-  setAuthCookie,
-  clearAuthCookie,
-} from '../services/authService.js'
+  createSession,
+  revokeSession,
+} from '../services/sessionService.js'
+
+import {
+  disconnectSessionSockets,
+} from '../sockets/socketServer.js'
 
 // Register a new member
 export const register = async (
@@ -38,15 +41,16 @@ export const register = async (
     isActive: true,
   })
 
-  const token = generateToken(user._id.toString())
-  setAuthCookie(res, token)
+  const session = await createSession(user._id.toString())
 
   res.status(201).json({
     success: true,
     message: 'Registration successful',
     data: {
+      token: session.token,
+      expiresAt: session.expiresAt,
       user: {
-        id: user._id,
+        id: user._id.toString(),
         name: user.name,
         email: user.email,
         role: user.role,
@@ -85,15 +89,16 @@ export const login = async (
     return
   }
 
-  const token = generateToken(user._id.toString())
-  setAuthCookie(res, token)
+  const session = await createSession(user._id.toString())
 
   res.status(200).json({
     success: true,
     message: 'Login successful',
     data: {
+      token: session.token,
+      expiresAt: session.expiresAt,
       user: {
-        id: user._id,
+        id: user._id.toString(),
         name: user.name,
         email: user.email,
         role: user.role,
@@ -102,12 +107,36 @@ export const login = async (
   })
 }
 
-// Log out the current user
-export const logout = (
-  _req: Request,
+// Log out the current session
+export const logout = async (
+  req: Request,
   res: Response
-): void => {
-  clearAuthCookie(res)
+): Promise<void> => {
+  const authorization = req.headers.authorization
+  const match = authorization?.match(/^Bearer ([a-f0-9]{64})$/i)
+  const token = match?.[1]
+
+  if (!token) {
+    res.status(401).json({
+      success: false,
+      message: 'Authentication required',
+    })
+    return
+  }
+
+  const revoked = await revokeSession(token)
+
+  if (!revoked) {
+    res.status(401).json({
+      success: false,
+      message: 'Session is already invalid or expired',
+    })
+    return
+  }
+
+  if (req.sessionId) {
+    disconnectSessionSockets(req.sessionId)
+  }
 
   res.status(200).json({
     success: true,
@@ -132,7 +161,7 @@ export const getCurrentUser = (
     success: true,
     data: {
       user: {
-        id: req.user._id,
+        id: req.user._id.toString(),
         name: req.user.name,
         email: req.user.email,
         role: req.user.role,

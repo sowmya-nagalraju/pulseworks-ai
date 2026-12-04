@@ -31,17 +31,6 @@ const envSchema = z.object({
     .string()
     .min(1, 'Cloudinary API secret is required'),
 
-  JWT_SECRET: z
-    .string()
-    .regex(
-      /^[a-fA-F0-9]{128}$/,
-      'JWT_SECRET must be a 64-byte hexadecimal secret'
-    ),
-
-  JWT_EXPIRES_IN: z
-    .string()
-    .default('1d'),
-
   OPENROUTER_API_KEY: z
     .string()
     .min(1, 'OpenRouter API key is required'),

@@ -1,10 +1,8 @@
 
 import type { Request, Response, NextFunction } from 'express'
+
 import { User } from '../models/User.js'
-import {
-  getAuthCookieName,
-  verifyToken,
-} from '../services/authService.js'
+import { validateSession } from '../services/sessionService.js'
 
 export const authenticate = async (
   req: Request,
@@ -12,9 +10,15 @@ export const authenticate = async (
   next: NextFunction
 ): Promise<void> => {
   try {
-    const token = req.cookies?.[getAuthCookieName()]
+    const authorization = req.headers.authorization
 
-    if (!token || typeof token !== 'string') {
+    const match = authorization?.match(
+      /^Bearer ([a-f0-9]{64})$/i
+    )
+
+    const token = match?.[1]
+
+    if (!token) {
       res.status(401).json({
         success: false,
         message: 'Authentication required',
@@ -22,9 +26,17 @@ export const authenticate = async (
       return
     }
 
-    const payload = verifyToken(token)
+    const session = await validateSession(token)
 
-    const user = await User.findById(payload.sub).select(
+    if (!session) {
+      res.status(401).json({
+        success: false,
+        message: 'Invalid or expired authentication session',
+      })
+      return
+    }
+
+    const user = await User.findById(session.userId).select(
       '_id name email role isActive'
     )
 
@@ -44,11 +56,13 @@ export const authenticate = async (
       isActive: user.isActive,
     }
 
+    req.sessionId = session._id.toString()
+
     next()
   } catch {
     res.status(401).json({
       success: false,
-      message: 'Invalid or expired authentication token',
+      message: 'Unable to authenticate this session',
     })
   }
 }

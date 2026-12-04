@@ -2,9 +2,7 @@
 import { externalUsersSchema } from '../schemas/externalUserSchema'
 import type { ExternalUser } from '../schemas/externalUserSchema'
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL ||
-  'https://jsonplaceholder.typicode.com'
+const EXTERNAL_API_URL = 'https://jsonplaceholder.typicode.com'
 
 export async function fetchUsers(
   signal?: AbortSignal
@@ -13,7 +11,7 @@ export async function fetchUsers(
 
   try {
     response = await fetch(
-      `${API_BASE_URL}/users?_limit=5`,
+      `${EXTERNAL_API_URL}/users?_limit=5`,
       {
         method: 'GET',
         headers: {
@@ -41,7 +39,7 @@ export async function fetchUsers(
   try {
     responseData = await response.json()
   } catch {
-    throw new Error('The API returned an invalid JSON response.')
+    throw new Error('The external API returned an invalid JSON response.')
   }
 
   const validationResult = externalUsersSchema.safeParse(responseData)

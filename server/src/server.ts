@@ -1,14 +1,21 @@
 
+import { createServer } from 'node:http'
+import mongoose from 'mongoose'
+
 import app from './app.js'
 import { env } from './config/env.js'
 import { connectDatabase } from './config/database.js'
+import { initializeSocketServer } from './sockets/socketServer.js'
 
 async function startServer(): Promise<void> {
   try {
-    // Connect to MongoDB before accepting requests
     await connectDatabase()
 
-    const server = app.listen(env.PORT, () => {
+    const server = createServer(app)
+
+    const socketServer = initializeSocketServer(server)
+
+    server.listen(env.PORT, () => {
       console.log('-----------------------------------')
       console.log('       PULSEWORKS API SERVER')
       console.log('-----------------------------------')
@@ -16,19 +23,22 @@ async function startServer(): Promise<void> {
       console.log(`Port: ${env.PORT}`)
       console.log(`API: http://localhost:${env.PORT}/api`)
       console.log(`Health: http://localhost:${env.PORT}/api/health`)
+      console.log('Socket.IO: Enabled')
       console.log('-----------------------------------')
     })
 
     const shutdown = (signal: string): void => {
       console.log(`${signal} received. Shutting down...`)
 
-      server.close(() => {
-        console.log('HTTP server closed.')
+      socketServer.close(() => {
+        console.log('HTTP and Socket.IO servers closed.')
 
-        void import('mongoose').then(async (mongoose) => {
-          await mongoose.default.disconnect()
+        void mongoose.disconnect().then(() => {
           console.log('MongoDB disconnected.')
           process.exit(0)
+        }).catch((error: unknown) => {
+          console.error('MongoDB disconnection failed:', error)
+          process.exit(1)
         })
       })
     }

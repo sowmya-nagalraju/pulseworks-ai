@@ -22,8 +22,8 @@ const router = Router()
 router.post('/register', validateBody(registerSchema), register)
 router.post('/login', validateBody(loginSchema), login)
 
-// Logout and current-user routes
-router.post('/logout', logout)
+// Protected session routes
+router.post('/logout', authenticate, logout)
 router.get('/me', authenticate, getCurrentUser)
 
 export default router

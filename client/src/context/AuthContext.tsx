@@ -17,6 +17,8 @@ import {
   registerUser,
 } from '../services/authApi'
 
+import { clearSessionToken } from '../services/authSession'
+
 interface AuthContextValue {
   user: AuthUser | null
   isAuthenticated: boolean
@@ -42,7 +44,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
-  // Restore the existing authenticated session on application startup.
+  // Restore this tab's independent authenticated session.
   useEffect(() => {
     let isMounted = true
 
@@ -54,6 +56,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
           setUser(currentUser)
         }
       } catch {
+        clearSessionToken()
+
         if (isMounted) {
           setUser(null)
         }

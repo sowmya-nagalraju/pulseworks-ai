@@ -1,5 +1,15 @@
 
-import type { AuthResponse, AuthUser } from '../types/auth'
+import type {
+  AuthResponse,
+  AuthUser,
+  CurrentUserResponse,
+} from '../types/auth'
+
+import {
+  clearSessionToken,
+  getSessionToken,
+  setSessionToken,
+} from './authSession'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'
@@ -17,19 +27,29 @@ async function authRequest<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const headers = new Headers(options.headers)
+
+  headers.set('Accept', 'application/json')
+
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  const token = getSessionToken()
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      ...(options.body
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...options.headers,
-    },
+    credentials: 'omit',
+    headers,
   })
 
-  const result = await response.json()
+  const result = await response.json() as T & {
+    success: boolean
+  }
 
   if (!response.ok || !result.success) {
     const errorResult = result as ApiErrorResponse
@@ -45,7 +65,7 @@ async function authRequest<T>(
     )
   }
 
-  return result as T
+  return result
 }
 
 export async function loginUser(
@@ -56,6 +76,8 @@ export async function loginUser(
     method: 'POST',
     body: JSON.stringify({ email, password }),
   })
+
+  setSessionToken(result.data.token)
 
   return result.data.user
 }
@@ -70,11 +92,17 @@ export async function registerUser(
     body: JSON.stringify({ name, email, password }),
   })
 
+  setSessionToken(result.data.token)
+
   return result.data.user
 }
 
 export async function fetchCurrentUser(): Promise<AuthUser> {
-  const result = await authRequest<AuthResponse>('/auth/me', {
+  if (!getSessionToken()) {
+    throw new Error('No authenticated session found.')
+  }
+
+  const result = await authRequest<CurrentUserResponse>('/auth/me', {
     method: 'GET',
   })
 
@@ -88,4 +116,6 @@ export async function logoutUser(): Promise<void> {
       method: 'POST',
     }
   )
+
+  clearSessionToken()
 }

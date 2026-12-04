@@ -6,6 +6,7 @@ import type {
 } from '../types/task'
 
 import type { TaskAttachment } from './attachmentApi'
+import { getSessionToken } from './authSession'
 
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'
@@ -55,16 +56,24 @@ async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
+  const headers = new Headers(options.headers)
+
+  headers.set('Accept', 'application/json')
+
+  if (options.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  const token = getSessionToken()
+
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`)
+  }
+
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-      ...(options.body
-        ? { 'Content-Type': 'application/json' }
-        : {}),
-      ...options.headers,
-    },
+    credentials: 'omit',
+    headers,
   })
 
   const result = (await response.json()) as ApiResponse<T>
@@ -77,20 +86,9 @@ async function request<T>(
 }
 
 export async function fetchTasks(): Promise<Task[]> {
-  const response = await fetch(`${API_BASE_URL}/tasks`, {
-    credentials: 'include',
-    headers: {
-      Accept: 'application/json',
-    },
-  })
+  const result = await request<BackendTask[]>('/tasks')
 
-  const result = (await response.json()) as ApiResponse<BackendTask[]>
-
-  if (!response.ok || !result.success) {
-    throw new Error(result.message || 'Unable to fetch tasks.')
-  }
-
-  return result.data.map(mapBackendTask)
+  return result.map(mapBackendTask)
 }
 
 export async function createTask(

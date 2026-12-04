@@ -10,6 +10,48 @@ import type {
   UpdateTaskInput,
 } from '../schemas/taskSchema.js'
 
+import {
+  recordActivity,
+} from '../services/activityService.js'
+
+import type {
+  ActivityAction,
+} from '../models/Activity.js'
+
+interface ActivityInput {
+  actorId: string
+  actorName: string
+  action: ActivityAction
+  taskId: string
+  taskTitle: string
+  recipientIds: string[]
+}
+
+async function recordActivitySafely(
+  input: ActivityInput
+): Promise<void> {
+  try {
+    await recordActivity(input)
+  } catch (error) {
+    // Activity failures must not undo successful task operations.
+    console.error('[Activity] Unable to record event:', error)
+  }
+}
+
+function getTaskRecipients(
+  createdBy: unknown,
+  assignedTo: unknown,
+  actorId: string
+): string[] {
+  const recipients = [
+    actorId,
+    createdBy ? String(createdBy) : '',
+    assignedTo ? String(assignedTo) : '',
+  ]
+
+  return [...new Set(recipients.filter(Boolean))]
+}
+
 // CREATE TASK
 export const createTask: RequestHandler = async (req, res) => {
   const currentUser = req.user
@@ -24,7 +66,6 @@ export const createTask: RequestHandler = async (req, res) => {
 
   const taskData = req.body as CreateTaskInput
 
-  // Only administrators can assign tasks to users
   if (taskData.assignedTo && currentUser.role !== 'admin') {
     res.status(403).json({
       success: false,
@@ -33,7 +74,6 @@ export const createTask: RequestHandler = async (req, res) => {
     return
   }
 
-  // Verify that the assigned user exists
   if (taskData.assignedTo) {
     const assignedUserExists = await User.exists({
       _id: taskData.assignedTo,
@@ -58,6 +98,19 @@ export const createTask: RequestHandler = async (req, res) => {
     assigneeName: taskData.assigneeName,
     assignedTo: taskData.assignedTo ?? null,
     createdBy: currentUser._id,
+  })
+
+  await recordActivitySafely({
+    actorId: currentUser._id.toString(),
+    actorName: currentUser.name,
+    action: 'task_created',
+    taskId: task._id.toString(),
+    taskTitle: task.title,
+    recipientIds: getTaskRecipients(
+      task.createdBy,
+      task.assignedTo,
+      currentUser._id.toString()
+    ),
   })
 
   res.status(201).json({
@@ -173,7 +226,6 @@ export const updateTask: RequestHandler = async (req, res) => {
 
   const updates = req.body as UpdateTaskInput
 
-  // Members cannot assign or reassign tasks
   if (
     currentUser.role !== 'admin' &&
     updates.assignedTo &&
@@ -186,7 +238,6 @@ export const updateTask: RequestHandler = async (req, res) => {
     return
   }
 
-  // Verify the assigned user
   if (updates.assignedTo) {
     const assignedUserExists = await User.exists({
       _id: updates.assignedTo,
@@ -212,6 +263,19 @@ export const updateTask: RequestHandler = async (req, res) => {
           ],
         }
 
+  const existingTask = await Task.findOne({
+    _id: taskId,
+    ...accessFilter,
+  }).lean()
+
+  if (!existingTask) {
+    res.status(404).json({
+      success: false,
+      message: 'Task not found',
+    })
+    return
+  }
+
   const task = await Task.findOneAndUpdate(
     {
       _id: taskId,
@@ -231,6 +295,42 @@ export const updateTask: RequestHandler = async (req, res) => {
     })
     return
   }
+
+  const assignmentChanged =
+    Object.prototype.hasOwnProperty.call(updates, 'assignedTo') &&
+    String(existingTask.assignedTo ?? '') !==
+      String(task.assignedTo ?? '')
+
+  let action: ActivityAction = 'task_updated'
+
+  if (
+    updates.status === 'Completed' &&
+    existingTask.status !== 'Completed'
+  ) {
+    action = 'task_completed'
+  } else if (assignmentChanged) {
+    action = 'task_assigned'
+  }
+
+  const recipientIds = getTaskRecipients(
+    task.createdBy,
+    task.assignedTo,
+    currentUser._id.toString()
+  )
+
+  // Include the previous assignee when a task is reassigned or unassigned.
+  if (assignmentChanged && existingTask.assignedTo) {
+    recipientIds.push(existingTask.assignedTo.toString())
+  }
+
+  await recordActivitySafely({
+    actorId: currentUser._id.toString(),
+    actorName: currentUser.name,
+    action,
+    taskId: task._id.toString(),
+    taskTitle: task.title,
+    recipientIds: [...new Set(recipientIds)],
+  })
 
   res.status(200).json({
     success: true,
@@ -282,6 +382,19 @@ export const deleteTask: RequestHandler = async (req, res) => {
     })
     return
   }
+
+  await recordActivitySafely({
+    actorId: currentUser._id.toString(),
+    actorName: currentUser.name,
+    action: 'task_deleted',
+    taskId: task._id.toString(),
+    taskTitle: task.title,
+    recipientIds: getTaskRecipients(
+      task.createdBy,
+      task.assignedTo,
+      currentUser._id.toString()
+    ),
+  })
 
   res.status(200).json({
     success: true,

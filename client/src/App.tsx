@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react'
 import Navbar from './components/Navbar'
 import Sidebar from './components/Sidebar'
 import SystemBanner from './components/SystemBanner'
+import SocketConnection from './components/SocketConnection'
 
 import Dashboard from './pages/Dashboard'
 import Tasks from './pages/Tasks'
 import Analytics from './pages/Analytics'
 import Settings from './pages/Settings'
+import Chat from './pages/Chat'
 import Login from './pages/Login'
 import Register from './pages/Register'
 
@@ -244,6 +246,9 @@ function App() {
           />
         )
 
+      case 'Chat':
+        return <Chat />
+
       case 'Analytics':
         return <Analytics />
 
@@ -296,6 +301,8 @@ function App() {
   // Render the authenticated workspace.
   return (
     <div className="min-h-screen bg-slate-50">
+      <SocketConnection />
+
       <Navbar
         user={user}
         onLogout={logout}

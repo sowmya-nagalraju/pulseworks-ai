@@ -2,9 +2,11 @@
 import mongoose from 'mongoose'
 import { env } from './env.js'
 
-export async function connectDatabase(): Promise<void> {
+export async function connectDatabase(
+  uri: string = env.MONGODB_URI
+): Promise<void> {
   try {
-    await mongoose.connect(env.MONGODB_URI)
+    await mongoose.connect(uri)
 
     console.log('MongoDB connected successfully')
     console.log(`Database: ${mongoose.connection.name}`)
