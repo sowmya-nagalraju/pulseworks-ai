@@ -1,3 +1,4 @@
+
 name: PulseWorks CI and Security
 
 on:
@@ -65,6 +66,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Verify Snyk secret is available
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        run: |
+          if [ -z "$SNYK_TOKEN" ]; then
+            echo "::error::SNYK_TOKEN is missing or empty"
+            exit 1
+          fi
+          echo "SNYK_TOKEN is present. Value is hidden."
 
       - name: Scan dependencies with Snyk
         uses: snyk/actions/node@v1.0.0
