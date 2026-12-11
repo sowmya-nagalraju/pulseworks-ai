@@ -1,12 +1,15 @@
 
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useState,
   type ReactNode,
 } from 'react'
+
+import {
+  AuthContext,
+  type AuthContextValue,
+} from './auth-context'
 
 import type { AuthUser } from '../types/auth'
 
@@ -18,23 +21,6 @@ import {
 } from '../services/authApi'
 
 import { clearSessionToken } from '../services/authSession'
-
-interface AuthContextValue {
-  user: AuthUser | null
-  isAuthenticated: boolean
-  isLoading: boolean
-  login: (email: string, password: string) => Promise<void>
-  register: (
-    name: string,
-    email: string,
-    password: string
-  ) => Promise<void>
-  logout: () => Promise<void>
-}
-
-const AuthContext = createContext<AuthContextValue | undefined>(
-  undefined
-)
 
 interface AuthProviderProps {
   children: ReactNode
@@ -115,16 +101,4 @@ export function AuthProvider({ children }: AuthProviderProps) {
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth(): AuthContextValue {
-  const context = useContext(AuthContext)
-
-  if (!context) {
-    throw new Error(
-      'useAuth must be used inside an AuthProvider.'
-    )
-  }
-
-  return context
 }

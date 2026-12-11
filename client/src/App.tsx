@@ -13,8 +13,7 @@ import Settings from './pages/Settings'
 import Chat from './pages/Chat'
 import Login from './pages/Login'
 import Register from './pages/Register'
-
-import { useAuth } from './context/AuthContext'
+import { useAuth } from './context/useAuth'
 
 import {
   fetchTasks,
@@ -43,18 +42,9 @@ function App() {
   const [isLoadingTasks, setIsLoadingTasks] = useState(true)
   const [apiError, setApiError] = useState('')
 
-  // Load tasks only after the authenticated session is restored.
+  // Load tasks after the authenticated session has been restored.
   useEffect(() => {
-    if (isAuthLoading) {
-      return
-    }
-
-    if (!user) {
-      setTasks([])
-      setIsLoadingTasks(false)
-      setApiError('')
-      setActivePage('Dashboard')
-      setOpenCreateForm(false)
+    if (isAuthLoading || !user) {
       return
     }
 
@@ -90,7 +80,20 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [user?.id, isAuthLoading])
+  }, [user, isAuthLoading])
+
+  // Clear local task data after logout.
+  const handleLogout = async (): Promise<void> => {
+    await logout()
+
+    setTasks([])
+    setIsLoadingTasks(false)
+    setApiError('')
+    setActivePage('Dashboard')
+    setOpenCreateForm(false)
+    setSidebarOpen(false)
+    setShowRegister(false)
+  }
 
   const handleCreateNew = () => {
     setActivePage('My Tasks')
@@ -157,7 +160,7 @@ function App() {
     }
   }
 
-  // Delete task from MongoDB.
+  // Delete a task from MongoDB.
   const handleDeleteTask = async (id: string): Promise<void> => {
     try {
       await deleteTask(id)
@@ -305,7 +308,7 @@ function App() {
 
       <Navbar
         user={user}
-        onLogout={logout}
+        onLogout={handleLogout}
       />
 
       <div className="flex">

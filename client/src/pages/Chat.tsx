@@ -10,7 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 import socket, {
   type ChatMessage,
   type ChatSendAcknowledgement,
@@ -38,6 +38,7 @@ function formatMessageTime(dateString: string): string {
 
 function Chat() {
   const { user } = useAuth()
+  const currentUserId = user?.id
 
   const [users, setUsers] = useState<ChatUser[]>([])
   const [selectedUserId, setSelectedUserId] = useState('')
@@ -64,9 +65,9 @@ function Chat() {
 
   const loadUsers = useCallback(async () => {
     try {
-      setUsersError('')
       const data = await fetchChatUsers()
 
+      setUsersError('')
       setUsers(data)
 
       setSelectedUserId((currentId) => {
@@ -98,8 +99,24 @@ function Chat() {
 
   // Load workspace members and unread message count.
   useEffect(() => {
-    void loadUsers()
-    void loadUnreadCount()
+    let cancelled = false
+
+    const initializeChat = async () => {
+      if (cancelled) {
+        return
+      }
+
+      await Promise.all([
+        loadUsers(),
+        loadUnreadCount(),
+      ])
+    }
+
+    void initializeChat()
+
+    return () => {
+      cancelled = true
+    }
   }, [loadUsers, loadUnreadCount])
 
   // Monitor the existing authenticated Socket.IO connection.
@@ -120,8 +137,6 @@ function Chat() {
     socket.on('disconnect', handleDisconnect)
     socket.on('connect_error', handleConnectError)
 
-    setIsConnected(socket.connected)
-
     return () => {
       socket.off('connect', handleConnect)
       socket.off('disconnect', handleDisconnect)
@@ -129,19 +144,13 @@ function Chat() {
     }
   }, [])
 
-
   // Listen for incoming messages and presence changes.
   useEffect(() => {
-    if (!user) {
+    if (!currentUserId) {
       return
     }
 
     const handleIncomingMessage = (message: ChatMessage) => {
-        console.log('[CHAT EVENT RECEIVED]', {
-  currentUserId: user.id,
-  selectedUserId,
-  message,
-})
       const belongsToCurrentConversation =
         message.senderId === selectedUserId ||
         message.recipientId === selectedUserId
@@ -161,7 +170,7 @@ function Chat() {
 
         if (
           message.senderId === selectedUserId &&
-          message.recipientId === user.id
+          message.recipientId === currentUserId
         ) {
           void fetchConversation(selectedUserId)
             .then((data) => {
@@ -175,7 +184,7 @@ function Chat() {
               )
             })
         }
-      } else if (message.recipientId === user.id) {
+      } else if (message.recipientId === currentUserId) {
         setUnreadCount((count) => count + 1)
       }
     }
@@ -212,7 +221,6 @@ function Chat() {
     socket.on('presence:snapshot', handlePresenceSnapshot)
     socket.on('connect', requestPresenceSnapshot)
 
-    // The socket may already be connected before Chat mounts.
     if (socket.connected) {
       requestPresenceSnapshot()
     }
@@ -223,13 +231,11 @@ function Chat() {
       socket.off('presence:snapshot', handlePresenceSnapshot)
       socket.off('connect', requestPresenceSnapshot)
     }
-  }, [user?.id, selectedUserId, loadUnreadCount])
-
+  }, [currentUserId, selectedUserId, loadUnreadCount])
 
   // Load conversation history whenever a member is selected.
   useEffect(() => {
     if (!selectedUserId) {
-      setMessages([])
       return
     }
 
@@ -239,7 +245,6 @@ function Chat() {
       try {
         setIsLoadingMessages(true)
         setError('')
-        setMessages([])
 
         const data = await fetchConversation(selectedUserId)
 
@@ -293,22 +298,19 @@ function Chat() {
       (response: ChatSendAcknowledgement) => {
         setIsSending(false)
 
-       console.log('[CHAT SEND ACKNOWLEDGEMENT]', response)
+        if (!response.success) {
+          console.error('[CHAT SEND FAILED]', response.message)
+          setError(response.message || 'Unable to send message.')
+          return
+        }
 
-if (!response.success) {
-  console.error('[CHAT SEND FAILED]', response.message)
-  setError(response.message || 'Unable to send message.')
-  return
-}
-
-console.log('[CHAT MESSAGE SAVED]', response.data)
-
-setMessageInput('')
+        setMessageInput('')
       }
     )
   }
 
   const handleSelectUser = (memberId: string) => {
+    setMessages([])
     setSelectedUserId(memberId)
     setError('')
   }
@@ -342,20 +344,18 @@ setMessageInput('')
               </span>
             )}
 
-            <span className={`flex items-center gap-1.5 text-xs font-medium ${
-              isConnected ? 'text-emerald-600' : 'text-red-500'
-            }`}>
-              <Circle
-                size={9}
-                fill="currentColor"
-              />
+            <span
+              className={`flex items-center gap-1.5 text-xs font-medium ${
+                isConnected ? 'text-emerald-600' : 'text-red-500'
+              }`}
+            >
+              <Circle size={9} fill="currentColor" />
               {isConnected ? 'Connected' : 'Disconnected'}
             </span>
           </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] min-h-[550px]">
-          {/* MEMBER LIST */}
           <aside className="border-b md:border-b-0 md:border-r border-slate-200">
             <div className="px-4 py-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -418,9 +418,11 @@ setMessageInput('')
                           {member.name.charAt(0).toUpperCase()}
                         </div>
 
-                        <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
-                          isOnline ? 'bg-emerald-500' : 'bg-slate-300'
-                        }`} />
+                        <span
+                          className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${
+                            isOnline ? 'bg-emerald-500' : 'bg-slate-300'
+                          }`}
+                        />
                       </div>
 
                       <div className="min-w-0 flex-1">
@@ -443,7 +445,6 @@ setMessageInput('')
             )}
           </aside>
 
-          {/* CONVERSATION */}
           <div className="flex flex-col min-h-[550px]">
             {!selectedUser ? (
               <div className="flex-1 flex flex-col items-center justify-center text-center p-8">
@@ -461,7 +462,6 @@ setMessageInput('')
               </div>
             ) : (
               <>
-                {/* CONVERSATION HEADER */}
                 <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-200">
                   <div className="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center font-semibold text-blue-700">
                     {selectedUser.name.charAt(0).toUpperCase()}
@@ -480,7 +480,6 @@ setMessageInput('')
                   </div>
                 </div>
 
-                {/* MESSAGE HISTORY */}
                 <div className="flex-1 p-5 space-y-4 overflow-y-auto max-h-[430px] bg-slate-50">
                   {isLoadingMessages ? (
                     <div className="flex justify-center py-10">
@@ -516,18 +515,22 @@ setMessageInput('')
                             isMine ? 'justify-end' : 'justify-start'
                           }`}
                         >
-                          <div className={`max-w-[80%] rounded-2xl px-4 py-3 shadow-sm ${
-                            isMine
-                              ? 'bg-blue-600 text-white rounded-br-sm'
-                              : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
-                          }`}>
+                          <div
+                            className={`max-w-[80%] rounded-2xl px-4 py-3 shadow-sm ${
+                              isMine
+                                ? 'bg-blue-600 text-white rounded-br-sm'
+                                : 'bg-white border border-slate-200 text-slate-800 rounded-bl-sm'
+                            }`}
+                          >
                             <p className="text-sm whitespace-pre-wrap break-words">
                               {message.content}
                             </p>
 
-                            <p className={`text-[10px] mt-2 text-right ${
-                              isMine ? 'text-blue-100' : 'text-slate-400'
-                            }`}>
+                            <p
+                              className={`text-[10px] mt-2 text-right ${
+                                isMine ? 'text-blue-100' : 'text-slate-400'
+                              }`}
+                            >
                               {formatMessageTime(message.createdAt)}
                             </p>
                           </div>
@@ -537,7 +540,6 @@ setMessageInput('')
                   )}
                 </div>
 
-                {/* MESSAGE INPUT */}
                 <form
                   className="p-4 border-t border-slate-200 bg-white"
                   onSubmit={(event) => {

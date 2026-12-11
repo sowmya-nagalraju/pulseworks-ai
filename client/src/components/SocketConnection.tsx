@@ -1,16 +1,17 @@
 
 import { useEffect } from 'react'
 
-import { useAuth } from '../context/AuthContext'
+import { useAuth } from '../context/useAuth'
 import socket, {
   setSocketAuthentication,
 } from '../sockets/socket'
 
 function SocketConnection() {
   const { user, isLoading } = useAuth()
+  const userId = user?.id
 
   useEffect(() => {
-    if (isLoading || !user) {
+    if (isLoading || !userId) {
       socket.disconnect()
       return
     }
@@ -50,7 +51,7 @@ function SocketConnection() {
 
       socket.disconnect()
     }
-  }, [user?.id, isLoading])
+  }, [userId, isLoading])
 
   return null
 }

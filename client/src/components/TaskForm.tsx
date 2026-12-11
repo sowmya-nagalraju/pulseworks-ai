@@ -37,9 +37,9 @@ function TaskForm({
     },
   })
 
+  // Populate the form when creating or editing a task.
+  // Submission errors are cleared when the next submission begins.
   useEffect(() => {
-    setSubmitError('')
-
     if (initialData) {
       reset({
         title: initialData.title,

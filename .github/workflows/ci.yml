@@ -28,6 +28,7 @@ jobs:
       CLOUDINARY_API_SECRET: ci-placeholder
       OPENROUTER_API_KEY: ci-placeholder
       OPENROUTER_MODEL: openrouter/free
+      JWT_SECRET: ci-test-jwt-secret-not-for-production
 
     services:
       mongodb:
@@ -52,12 +53,12 @@ jobs:
           cache-dependency-path: server/package-lock.json
 
       - name: Install backend dependencies
-        run: npm ci
         working-directory: server
+        run: npm ci
 
       - name: Build and run Jest tests
-        run: npm test
         working-directory: server
+        run: npm test
 
   snyk-security:
     name: Snyk Dependency Scan

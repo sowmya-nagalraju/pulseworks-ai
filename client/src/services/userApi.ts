@@ -25,7 +25,10 @@ export async function fetchUsers(
       throw error
     }
 
-    throw new Error('Unable to connect to the external API.')
+    throw new Error(
+      'Unable to connect to the external API.',
+      { cause: error }
+    )
   }
 
   if (!response.ok) {

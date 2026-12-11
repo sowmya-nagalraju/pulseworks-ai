@@ -39,16 +39,17 @@ function Tasks({
 
   useEffect(() => {
     if (openCreateForm) {
-      setEditingTask(null)
-      setFormOpen(true)
       onCreateFormOpened()
     }
   }, [openCreateForm, onCreateFormOpened])
 
+  const isFormOpen = formOpen || openCreateForm
+  const currentEditingTask = openCreateForm ? null : editingTask
+
   const handleSaveTask = async (data: TaskFormData): Promise<void> => {
-    const taskToSave: Task = editingTask
+    const taskToSave: Task = currentEditingTask
       ? {
-          ...editingTask,
+          ...currentEditingTask,
           ...data,
         }
       : {
@@ -147,11 +148,11 @@ function Tasks({
         onAttachmentUploaded={onAttachmentUploaded}
       />
 
-      {formOpen && (
+      {isFormOpen && (
         <TaskForm
           onAddTask={handleSaveTask}
           onClose={handleCloseForm}
-          initialData={editingTask}
+          initialData={currentEditingTask}
         />
       )}
     </div>

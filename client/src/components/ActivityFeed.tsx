@@ -69,8 +69,11 @@ function ActivityFeed() {
   const loadActivities = useCallback(async () => {
     try {
       setError('')
+      setIsLoading(true)
+
       const data = await fetchActivities()
       setActivities(data)
+      setError('')
     } catch (err) {
       setError(
         err instanceof Error
@@ -83,7 +86,31 @@ function ActivityFeed() {
   }, [])
 
   useEffect(() => {
-    void loadActivities()
+    let cancelled = false
+
+    // Fetch the initial activity list without synchronously
+    // invoking a state-updating callback from the effect.
+    fetchActivities()
+      .then((data) => {
+        if (!cancelled) {
+          setActivities(data)
+          setError('')
+        }
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load workspace activities.'
+          )
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      })
 
     const handleNewActivity = (activity: WorkspaceActivity) => {
       setActivities((currentActivities) => {
@@ -98,9 +125,10 @@ function ActivityFeed() {
     socket.on('activity:new', handleNewActivity)
 
     return () => {
+      cancelled = true
       socket.off('activity:new', handleNewActivity)
     }
-  }, [loadActivities])
+  }, [])
 
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm">
