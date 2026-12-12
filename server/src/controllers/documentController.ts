@@ -20,7 +20,7 @@ import {
 
 import { generateDocumentEmbeddings } from '../services/embeddingService.js'
 
-const EMBEDDING_BATCH_SIZE = 32
+const EMBEDDING_BATCH_SIZE = 4
 
 function sanitizeFilename(filename: string): string {
   const sanitized = filename
@@ -156,9 +156,7 @@ const validTaskId =
 
     documentRecordId = document._id
 
-    // Generate embeddings in small batches to limit request size.
-    const embeddings: number[][] = []
-
+    // Generate and store embeddings incrementally to reduce peak memory.
     for (
       let start = 0;
       start < chunks.length;
@@ -180,36 +178,33 @@ const validTaskId =
         )
       }
 
-      embeddings.push(...batchEmbeddings)
+      const chunkRecords = batch.map((chunk, index) => {
+        const embedding = batchEmbeddings[index]
+
+        if (!embedding) {
+          throw new Error(
+            'A document chunk is missing its embedding.'
+          )
+        }
+
+        return {
+          workspaceId: membership.workspaceId,
+          taskId: task._id,
+          documentId: document._id,
+          chunkIndex: chunk.chunkIndex,
+          text: chunk.text,
+          tokenEstimate: chunk.tokenEstimate,
+          embedding,
+        }
+      })
+
+      await DocumentChunk.insertMany(
+        chunkRecords,
+        {
+          ordered: true,
+        }
+      )
     }
-
-    // Store each chunk and its embedding in MongoDB.
-    const chunkRecords = chunks.map((chunk, index) => {
-      const embedding = embeddings[index]
-
-      if (!embedding) {
-        throw new Error(
-          'A document chunk is missing its embedding.'
-        )
-      }
-
-      return {
-        workspaceId: membership.workspaceId,
-        taskId: task._id,
-        documentId: document._id,
-        chunkIndex: chunk.chunkIndex,
-        text: chunk.text,
-        tokenEstimate: chunk.tokenEstimate,
-        embedding,
-      }
-    })
-
-    await DocumentChunk.insertMany(
-      chunkRecords,
-      {
-        ordered: true,
-      }
-    )
 
     document.status = 'ready'
     await document.save()

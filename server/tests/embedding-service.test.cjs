@@ -116,8 +116,7 @@ describe('Local embedding service', () => {
 
     expect(result).toEqual(Array(DIMENSIONS).fill(0.5))
   })
-
-  test('processes document chunks in batches of 32', async () => {
+  test('processes document chunks in batches of 4', async () => {
     const extractor = jest.fn(async (texts) =>
       createExtractorResult(texts, 0.1)
     )
@@ -125,16 +124,17 @@ describe('Local embedding service', () => {
     mockPipeline.mockResolvedValue(extractor)
 
     const texts = Array.from(
-      { length: 33 },
+      { length: 9 },
       (_, index) => `Document chunk ${index + 1}`
     )
 
     const result = await service.generateDocumentEmbeddings(texts)
 
-    expect(result).toHaveLength(33)
-    expect(extractor).toHaveBeenCalledTimes(2)
-    expect(extractor.mock.calls[0][0]).toHaveLength(32)
-    expect(extractor.mock.calls[1][0]).toHaveLength(1)
+    expect(result).toHaveLength(9)
+    expect(extractor).toHaveBeenCalledTimes(3)
+    expect(extractor.mock.calls[0][0]).toHaveLength(4)
+    expect(extractor.mock.calls[1][0]).toHaveLength(4)
+    expect(extractor.mock.calls[2][0]).toHaveLength(1)
   })
 
   test('converts model initialization failures into safe errors', async () => {
