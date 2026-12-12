@@ -7,7 +7,7 @@ export const EMBEDDING_MODEL =
 
 export const EMBEDDING_DIMENSIONS = 384
 
-const MAX_BATCH_SIZE = 32
+const MAX_BATCH_SIZE = 4
 
 type EmbeddingPipeline = (
   input: string | string[],
