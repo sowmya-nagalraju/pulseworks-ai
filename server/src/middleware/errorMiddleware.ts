@@ -1,6 +1,8 @@
+
 import type { ErrorRequestHandler } from 'express'
 import mongoose from 'mongoose'
 import multer from 'multer'
+import { OpenRouterError } from '../services/openRouterService.js'
 
 export const errorMiddleware: ErrorRequestHandler = (
   error,
@@ -8,8 +10,12 @@ export const errorMiddleware: ErrorRequestHandler = (
   res,
   _next
 ): void => {
-  console.error('API Error:', error)
-
+    if (error instanceof OpenRouterError) {
+    console.error('[OpenRouter provider diagnostic]', {
+      applicationStatus: error.statusCode,
+      providerStatus: error.providerStatusCode ?? 'unavailable',
+    })
+  }
   let statusCode =
     typeof error.status === 'number' ? error.status : 500
 
@@ -18,23 +24,36 @@ export const errorMiddleware: ErrorRequestHandler = (
       ? error.message
       : 'An unexpected error occurred.'
 
+  // Preserve the status code assigned by OpenRouter services.
+  if (error instanceof OpenRouterError) {
+    statusCode = error.statusCode
+  }
+
   // Multer upload errors
   if (error instanceof multer.MulterError) {
     switch (error.code) {
       case 'LIMIT_FILE_SIZE':
         statusCode = 413
-        message = 'Image size cannot exceed 5 MB.'
+        message = 'Uploaded file exceeds the allowed size limit.'
         break
 
       case 'LIMIT_FILE_COUNT':
       case 'LIMIT_UNEXPECTED_FILE':
         statusCode = 400
-        message = 'Only one image file is allowed per upload.'
+        message = 'Only one file is allowed per upload.'
+        break
+
+      case 'LIMIT_PART_COUNT':
+      case 'LIMIT_FIELD_COUNT':
+      case 'LIMIT_FIELD_KEY':
+      case 'LIMIT_FIELD_VALUE':
+        statusCode = 400
+        message = 'Invalid upload request.'
         break
 
       default:
         statusCode = 400
-        message = 'Image upload failed. Please check the uploaded file.'
+        message = 'File upload failed. Please check the uploaded file.'
     }
   }
 
@@ -68,7 +87,7 @@ export const errorMiddleware: ErrorRequestHandler = (
     message = 'Invalid JSON request body.'
   }
 
-  // Never expose internal server error details
+  // Never expose internal server error details.
   if (statusCode >= 500) {
     message = 'Internal server error.'
   }

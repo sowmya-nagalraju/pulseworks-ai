@@ -6,15 +6,14 @@ import { Task } from '../models/Task.js'
 import { uploadToCloudinary } from '../services/cloudinaryService.js'
 import cloudinary from '../config/cloudinary.js'
 
-// UPLOAD TASK ATTACHMENT
 export const uploadTaskAttachment: RequestHandler = async (
   req,
   res
 ) => {
   const taskId = req.params.id
   const currentUser = req.user
+  const membership = req.workspaceMembership
 
-  // Require authentication
   if (!currentUser) {
     res.status(401).json({
       success: false,
@@ -23,7 +22,14 @@ export const uploadTaskAttachment: RequestHandler = async (
     return
   }
 
-  // Validate task ID
+  if (!req.workspace || !membership) {
+    res.status(403).json({
+      success: false,
+      message: 'Active workspace membership required',
+    })
+    return
+  }
+
   if (!mongoose.isValidObjectId(taskId)) {
     res.status(400).json({
       success: false,
@@ -32,7 +38,6 @@ export const uploadTaskAttachment: RequestHandler = async (
     return
   }
 
-  // Check whether an image was provided
   if (!req.file) {
     res.status(400).json({
       success: false,
@@ -41,19 +46,20 @@ export const uploadTaskAttachment: RequestHandler = async (
     return
   }
 
-  // Admins can access all tasks.
-  // Members can access tasks they created or are assigned to.
+  const workspaceId = membership.workspaceId
+
   const accessFilter =
-    currentUser.role === 'admin'
-      ? {}
+    membership.role === 'owner' ||
+    membership.role === 'admin'
+      ? { workspaceId }
       : {
+          workspaceId,
           $or: [
             { createdBy: currentUser._id },
             { assignedTo: currentUser._id },
           ],
         }
 
-  // Find an accessible task before uploading
   const task = await Task.findOne({
     _id: taskId,
     ...accessFilter,
@@ -67,11 +73,9 @@ export const uploadTaskAttachment: RequestHandler = async (
     return
   }
 
-  // Upload image to Cloudinary
   const uploadedImage = await uploadToCloudinary(req.file)
 
   try {
-    // Save attachment metadata in MongoDB
     task.attachments.push({
       url: uploadedImage.url,
       publicId: uploadedImage.publicId,
@@ -83,7 +87,6 @@ export const uploadTaskAttachment: RequestHandler = async (
 
     await task.save()
   } catch (error) {
-    // Remove the Cloudinary image if MongoDB saving fails
     try {
       await cloudinary.uploader.destroy(
         uploadedImage.publicId,

@@ -9,9 +9,14 @@ import {
   Sparkles,
   Loader2,
   X,
+  FileText,
+  Upload,
+  MessageCircle,
+  Send,
+  CheckCircle2,
 } from 'lucide-react'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ChangeEvent } from 'react'
 
 import type {
@@ -22,9 +27,20 @@ import type {
 
 import { uploadTaskAttachment } from '../services/attachmentApi'
 import { summarizeTask } from '../services/aiApi'
+import {
+  uploadTaskDocument,
+  askDocumentQuestion,
+  getTaskDocuments,
+} from '../services/documentApi'
+
+import type {
+  UploadedDocument,
+  AskDocumentResponse,
+} from '../services/documentApi'
 
 interface TaskListProps {
   tasks: Task[]
+  workspaceId: string
   onStatusChange: (id: string, status: TaskStatus) => void
   onDelete: (id: string) => void
   onEdit: (task: Task) => void
@@ -36,6 +52,7 @@ interface TaskListProps {
 
 function TaskList({
   tasks,
+  workspaceId,
   onStatusChange,
   onDelete,
   onEdit,
@@ -51,6 +68,100 @@ function TaskList({
   const [summarizingTaskId, setSummarizingTaskId] = useState<string | null>(null)
   const [summaries, setSummaries] = useState<Record<string, string>>({})
   const [summaryErrors, setSummaryErrors] = useState<Record<string, string>>({})
+
+  const [documentUploadingTaskId, setDocumentUploadingTaskId] =
+    useState<string | null>(null)
+
+  const [documentsByTask, setDocumentsByTask] =
+    useState<Record<string, UploadedDocument[]>>({})
+
+  const [documentUploadErrors, setDocumentUploadErrors] =
+    useState<Record<string, string>>({})
+
+  useEffect(() => {
+  if (!workspaceId || tasks.length === 0) {
+    setDocumentsByTask({})
+    return
+  }
+
+  let cancelled = false
+
+  const loadDocuments = async () => {
+    const results = await Promise.all(
+      tasks.map(async (task) => {
+        try {
+          const documents = await getTaskDocuments(
+            task.id,
+            workspaceId
+          )
+
+          return {
+            taskId: task.id,
+            documents,
+            error: null as string | null,
+          }
+        } catch (error) {
+          return {
+            taskId: task.id,
+            documents: null,
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Unable to load document history.',
+          }
+        }
+      })
+    )
+
+    if (cancelled) return
+
+    setDocumentsByTask((current) => {
+      const updated = { ...current }
+
+      results.forEach((result) => {
+        if (result.documents !== null) {
+          updated[result.taskId] = result.documents
+        }
+      })
+
+      return updated
+    })
+
+    setDocumentUploadErrors((current) => {
+      const updated = { ...current }
+
+      results.forEach((result) => {
+        if (result.error) {
+          updated[result.taskId] = result.error
+        } else {
+          delete updated[result.taskId]
+        }
+      })
+
+      return updated
+    })
+  }
+
+  void loadDocuments()
+
+  return () => {
+    cancelled = true
+  }
+}, [tasks, workspaceId])
+
+  const [questionsByTask, setQuestionsByTask] =
+    useState<Record<string, string>>({})
+
+  const [askingTaskId, setAskingTaskId] = useState<string | null>(null)
+
+  const [answersByTask, setAnswersByTask] =
+    useState<Record<string, AskDocumentResponse>>({})
+
+  const [questionErrors, setQuestionErrors] =
+    useState<Record<string, string>>({})
+
+  const [documentServiceUnavailable, setDocumentServiceUnavailable] =
+    useState<Record<string, boolean>>({})
 
   const filteredTasks = useMemo(() => {
     return tasks.filter((task) => {
@@ -75,6 +186,14 @@ function TaskList({
   }
 
   const handleSummarize = async (taskId: string) => {
+    if (!workspaceId) {
+      setSummaryErrors((current) => ({
+        ...current,
+        [taskId]: 'Select a workspace before generating a summary.',
+      }))
+      return
+    }
+
     if (summarizingTaskId !== null) return
 
     try {
@@ -85,7 +204,7 @@ function TaskList({
         [taskId]: '',
       }))
 
-      const result = await summarizeTask(taskId)
+      const result = await summarizeTask(workspaceId, taskId)
 
       setSummaries((current) => ({
         ...current,
@@ -111,6 +230,15 @@ function TaskList({
     const file = event.target.files?.[0]
 
     if (!file) return
+
+    if (!workspaceId) {
+      setUploadErrors((current) => ({
+        ...current,
+        [taskId]: 'Select a workspace before uploading an image.',
+      }))
+      event.target.value = ''
+      return
+    }
 
     const allowedTypes = [
       'image/jpeg',
@@ -145,7 +273,11 @@ function TaskList({
         [taskId]: '',
       }))
 
-      const attachment = await uploadTaskAttachment(taskId, file)
+      const attachment = await uploadTaskAttachment(
+        workspaceId,
+        taskId,
+        file
+      )
 
       onAttachmentUploaded(taskId, attachment)
     } catch (error) {
@@ -159,6 +291,170 @@ function TaskList({
     } finally {
       setUploadingTaskId(null)
       event.target.value = ''
+    }
+  }
+
+  const handleDocumentUpload = async (
+    taskId: string,
+    event: ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0]
+
+    if (!file) return
+
+    if (!workspaceId) {
+      setDocumentUploadErrors((current) => ({
+        ...current,
+        [taskId]: 'Select a workspace before uploading a document.',
+      }))
+      event.target.value = ''
+      return
+    }
+
+    const extension = file.name.split('.').pop()?.toLowerCase()
+    const allowedExtensions = ['pdf', 'docx', 'txt']
+
+    if (!extension || !allowedExtensions.includes(extension)) {
+      setDocumentUploadErrors((current) => ({
+        ...current,
+        [taskId]: 'Only PDF, DOCX, and TXT documents are allowed.',
+      }))
+      event.target.value = ''
+      return
+    }
+
+    if (file.size === 0) {
+      setDocumentUploadErrors((current) => ({
+        ...current,
+        [taskId]: 'The selected document is empty.',
+      }))
+      event.target.value = ''
+      return
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setDocumentUploadErrors((current) => ({
+        ...current,
+        [taskId]: 'Document size must not exceed 10 MB.',
+      }))
+      event.target.value = ''
+      return
+    }
+
+    try {
+      setDocumentUploadingTaskId(taskId)
+
+      setDocumentUploadErrors((current) => ({
+        ...current,
+        [taskId]: '',
+      }))
+
+      const document = await uploadTaskDocument(
+        workspaceId,
+        taskId,
+        file
+      )
+
+      setDocumentsByTask((current) => ({
+        ...current,
+        [taskId]: [
+          ...(current[taskId] ?? []),
+          document,
+        ],
+      }))
+
+      setDocumentServiceUnavailable((current) => ({
+        ...current,
+        [taskId]: false,
+      }))
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Document upload failed. Please try again.'
+if (
+  message.includes('temporarily unavailable') ||
+  message.includes('document search') ||
+  message.includes('embedding service')
+) {
+        setDocumentServiceUnavailable((current) => ({
+          ...current,
+          [taskId]: true,
+        }))
+      }
+
+      setDocumentUploadErrors((current) => ({
+        ...current,
+        [taskId]: message,
+      }))
+    } finally {
+      setDocumentUploadingTaskId(null)
+      event.target.value = ''
+    }
+  }
+
+  const handleAskDocument = async (taskId: string) => {
+    if (!workspaceId) {
+      setQuestionErrors((current) => ({
+        ...current,
+        [taskId]: 'Select a workspace before asking a question.',
+      }))
+      return
+    }
+
+    if (askingTaskId !== null) return
+
+    const question = (questionsByTask[taskId] ?? '').trim()
+
+    if (!question) {
+      setQuestionErrors((current) => ({
+        ...current,
+        [taskId]: 'Enter a question about your documents.',
+      }))
+      return
+    }
+
+    try {
+      setAskingTaskId(taskId)
+
+      setQuestionErrors((current) => ({
+        ...current,
+        [taskId]: '',
+      }))
+
+      const result = await askDocumentQuestion(
+        workspaceId,
+        taskId,
+        question
+      )
+
+      setAnswersByTask((current) => ({
+        ...current,
+        [taskId]: result,
+      }))
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Unable to answer your question. Please try again.'
+
+if (
+  message.includes('temporarily unavailable') ||
+  message.includes('document search') ||
+  message.includes('embedding service')
+) {
+        setDocumentServiceUnavailable((current) => ({
+          ...current,
+          [taskId]: true,
+        }))
+      }
+
+      setQuestionErrors((current) => ({
+        ...current,
+        [taskId]: message,
+      }))
+    } finally {
+      setAskingTaskId(null)
     }
   }
 
@@ -244,7 +540,6 @@ function TaskList({
                   </span>
                 </div>
 
-                {/* AI Task Summary */}
                 <div className="mt-4">
                   <button
                     type="button"
@@ -264,10 +559,7 @@ function TaskList({
                   </button>
 
                   {summaryErrors[task.id] && (
-                    <p
-                      role="alert"
-                      className="mt-2 text-xs text-red-600"
-                    >
+                    <p role="alert" className="mt-2 text-xs text-red-600">
                       {summaryErrors[task.id]}
                     </p>
                   )}
@@ -307,11 +599,10 @@ function TaskList({
                   )}
                 </div>
 
-                {/* Existing attachments */}
                 {task.attachments && task.attachments.length > 0 && (
                   <div className="mt-4 space-y-2">
                     <p className="text-xs font-semibold text-slate-600">
-                      Attachments ({task.attachments.length})
+                      Image Attachments ({task.attachments.length})
                     </p>
 
                     <div className="flex flex-wrap gap-3">
@@ -334,7 +625,6 @@ function TaskList({
                   </div>
                 )}
 
-                {/* Upload control */}
                 <div className="mt-4">
                   <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-600 transition hover:bg-indigo-100">
                     <ImagePlus size={15} />
@@ -359,14 +649,237 @@ function TaskList({
                   </p>
 
                   {uploadErrors[task.id] && (
-                    <p
-                      role="alert"
-                      className="mt-2 text-xs text-red-600"
-                    >
+                    <p role="alert" className="mt-2 text-xs text-red-600">
                       {uploadErrors[task.id]}
                     </p>
                   )}
                 </div>
+
+                <section className="mt-5 rounded-xl border border-teal-200 bg-teal-50/50 p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FileText size={18} className="text-teal-700" />
+
+                    <h4 className="text-sm font-semibold text-teal-900">
+                      Ask Questions on Documents
+                    </h4>
+                  </div>
+
+                  <p className="mt-1 text-xs leading-5 text-slate-500">
+                    Upload a document and ask questions about its contents.
+                    Answers are supported by retrieved document excerpts.
+                  </p>
+
+                  {documentServiceUnavailable[task.id] && (
+                    <div
+                      role="status"
+                      className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3"
+                    >
+                      <p className="text-sm font-semibold text-amber-900">
+                        Document search temporarily unavailable
+                      </p>
+
+                      <p className="mt-1 text-xs leading-5 text-amber-800">
+The document processing or search service is temporarily unavailable. Please retry later.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="mt-3">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-teal-200 bg-white px-3 py-2 text-xs font-semibold text-teal-700 transition hover:bg-teal-50">
+                      {documentUploadingTaskId === task.id ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : (
+                        <Upload size={15} />
+                      )}
+
+                      {documentUploadingTaskId === task.id
+                        ? 'Uploading and indexing...'
+                        : 'Upload Document'}
+
+                      <input
+                        type="file"
+                        accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
+                        disabled={documentUploadingTaskId !== null}
+                        onChange={(event) =>
+                          void handleDocumentUpload(task.id, event)
+                        }
+                        className="hidden"
+                      />
+                    </label>
+
+                    <p className="mt-1 text-xs text-slate-400">
+                      PDF, DOCX or TXT · Maximum 10 MB
+                    </p>
+
+                    {documentUploadErrors[task.id] && (
+                      <p role="alert" className="mt-2 text-xs text-red-600">
+                        {documentUploadErrors[task.id]}
+                      </p>
+                    )}
+                  </div>
+
+                  {documentsByTask[task.id]?.length > 0 && (
+                    <div className="mt-4 space-y-2">
+                      <p className="text-xs font-semibold text-slate-700">
+                        Indexed Documents
+                      </p>
+
+                      {documentsByTask[task.id].map((document) => (
+                        <div
+                          key={document.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-teal-100 bg-white p-3"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <FileText
+                              size={16}
+                              className="shrink-0 text-teal-700"
+                            />
+
+                            <span className="truncate text-xs font-medium text-slate-700">
+                              {document.originalName}
+                            </span>
+                          </div>
+
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                            <CheckCircle2 size={14} />
+                            {document.chunkCount} chunks indexed
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-4 border-t border-teal-100 pt-4">
+                    <label
+                      htmlFor={`document-question-${task.id}`}
+                      className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-700"
+                    >
+                      <MessageCircle size={15} />
+                      Ask a question
+                    </label>
+
+                    <textarea
+                      id={`document-question-${task.id}`}
+                      value={questionsByTask[task.id] ?? ''}
+                      onChange={(event) =>
+                        setQuestionsByTask((current) => ({
+                          ...current,
+                          [task.id]: event.target.value,
+                        }))
+                      }
+                      placeholder="Example: What are the main points in this document?"
+                      rows={3}
+                      maxLength={2000}
+                      className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:ring-2 focus:ring-teal-100"
+                    />
+
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-slate-400">
+                        Maximum 2,000 characters
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleAskDocument(task.id)}
+                        disabled={
+                          askingTaskId !== null ||
+                          !(questionsByTask[task.id] ?? '').trim()
+                        }
+                        className="inline-flex items-center gap-2 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {askingTaskId === task.id ? (
+                          <Loader2 size={15} className="animate-spin" />
+                        ) : (
+                          <Send size={14} />
+                        )}
+
+                        {askingTaskId === task.id
+                          ? 'Finding an answer...'
+                          : 'Ask Document'}
+                      </button>
+                    </div>
+
+                    {questionErrors[task.id] && (
+                      <p role="alert" className="mt-2 text-xs text-red-600">
+                        {questionErrors[task.id]}
+                      </p>
+                    )}
+                  </div>
+
+                  {answersByTask[task.id] && (
+                    <div className="mt-4 rounded-xl border border-teal-200 bg-white p-4">
+                      <div className="flex items-center justify-between gap-3">
+                        <h5 className="flex items-center gap-2 text-sm font-semibold text-teal-900">
+                          <Sparkles size={16} />
+                          Document Answer
+                        </h5>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAnswersByTask((current) => {
+                              const updated = { ...current }
+                              delete updated[task.id]
+                              return updated
+                            })
+                          }
+                          aria-label="Close document answer"
+                          className="rounded-md p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                        >
+                          <X size={16} />
+                        </button>
+                      </div>
+
+                      <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-700">
+                        {answersByTask[task.id].answer}
+                      </p>
+
+                      {answersByTask[task.id].sources.length > 0 ? (
+                        <div className="mt-4 border-t border-slate-100 pt-3">
+                          <p className="text-xs font-semibold text-slate-700">
+                            Retrieved Sources ({answersByTask[task.id].sources.length})
+                          </p>
+
+                          <div className="mt-3 space-y-3">
+                            {answersByTask[task.id].sources.map((source, index) => (
+                              <div
+                                key={`${source.label}-${source.chunkIndex}-${index}`}
+                                className="rounded-lg border border-slate-200 bg-slate-50 p-3"
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-xs font-semibold text-teal-800">
+                                    {source.label}
+                                  </span>
+
+                                  <span className="text-xs text-slate-400">
+                                    Chunk {source.chunkIndex + 1}
+                                  </span>
+                                </div>
+
+                                <p className="mt-1 break-all text-xs font-medium text-slate-700">
+                                  {source.fileName}
+                                </p>
+
+                                <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-600">
+                                  {source.excerpt}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs leading-5 text-amber-800">
+                          No relevant verified document excerpts were found.
+                          Try asking a more specific question or upload a relevant document.
+                        </p>
+                      )}
+
+                      <p className="mt-3 text-xs text-slate-400">
+                        AI-generated answer. Verify important information against the original document.
+                      </p>
+                    </div>
+                  )}
+                </section>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">

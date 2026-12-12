@@ -1,6 +1,11 @@
 
 import { useEffect, useState } from 'react'
-import { Plus, ClipboardList, Clock, CheckCircle2 } from 'lucide-react'
+import {
+  Plus,
+  ClipboardList,
+  Clock,
+  CheckCircle2,
+} from 'lucide-react'
 
 import TaskForm from '../components/TaskForm'
 import TaskList from '../components/TaskList'
@@ -14,6 +19,7 @@ import type {
 
 interface TasksProps {
   tasks: Task[]
+  workspaceId: string
   onSaveTask: (task: Task) => Promise<void>
   onStatusChange: (id: string, status: TaskStatus) => void
   onDelete: (id: string) => void
@@ -27,6 +33,7 @@ interface TasksProps {
 
 function Tasks({
   tasks,
+  workspaceId,
   onSaveTask,
   onStatusChange,
   onDelete,
@@ -141,6 +148,8 @@ function Tasks({
       </div>
 
       <TaskList
+        key={workspaceId}
+        workspaceId={workspaceId}
         tasks={tasks}
         onStatusChange={onStatusChange}
         onDelete={onDelete}

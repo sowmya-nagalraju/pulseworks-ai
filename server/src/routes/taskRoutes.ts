@@ -1,8 +1,6 @@
 
 import { Router } from 'express'
 
-import { validateImageSignature } from '../middleware/validateImageSignature.js'
-
 import {
   createTask,
   getAllTasks,
@@ -15,9 +13,25 @@ import {
   uploadTaskAttachment,
 } from '../controllers/attachmentController.js'
 
-import { validateBody } from '../middleware/validateRequest.js'
-import { uploadImage } from '../middleware/uploadMiddleware.js'
+import {
+  uploadTaskDocument,
+  getTaskDocuments,
+} from '../controllers/documentController.js'
 
+import { validateBody } from '../middleware/validateRequest.js'
+
+import { uploadImage } from '../middleware/uploadMiddleware.js'
+import { validateImageSignature } from '../middleware/validateImageSignature.js'
+
+import {
+  uploadDocument,
+} from '../middleware/documentUploadMiddleware.js'
+
+import {
+  validateDocumentSignature,
+} from '../middleware/validateDocumentSignature.js'
+
+import { requireWorkspace } from '../middleware/workspaceMiddleware.js'
 import { authenticate } from '../middleware/authMiddleware.js'
 
 import {
@@ -27,8 +41,8 @@ import {
 
 const router = Router()
 
-// All task routes require authentication
-router.use(authenticate)
+// All task routes require authentication and active workspace membership.
+router.use(authenticate, requireWorkspace)
 
 // POST /api/tasks
 router.post(
@@ -59,6 +73,20 @@ router.post(
   uploadImage.single('file'),
   validateImageSignature,
   uploadTaskAttachment
+)
+
+// POST /api/tasks/:id/documents
+router.post(
+  '/:id/documents',
+  uploadDocument.single('file'),
+  validateDocumentSignature,
+  uploadTaskDocument
+)
+
+// GET /api/tasks/:id/documents
+router.get(
+  '/:id/documents',
+  getTaskDocuments
 )
 
 export default router

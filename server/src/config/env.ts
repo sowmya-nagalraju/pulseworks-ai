@@ -15,6 +15,8 @@ const envSchema = z.object({
     .string()
     .min(1, 'MongoDB connection URI is required'),
 
+
+
   CLIENT_URL: z
     .string()
     .url('CLIENT_URL must be a valid URL'),

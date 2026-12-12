@@ -9,6 +9,15 @@ const mongoose = require('mongoose')
 const bcrypt = require('bcryptjs')
 const request = require('supertest')
 
+const { Workspace } = require('../dist/models/Workspace.js')
+const {
+  WorkspaceMembership,
+} = require('../dist/models/WorkspaceMembership.js')
+
+const {
+  getActiveWorkspaceMembership,
+} = require('../dist/services/workspaceService.js')
+
 // Never fall back to the development database.
 const testUri = process.env.MONGODB_TEST_URI
 
@@ -65,6 +74,7 @@ let member
 let admin
 let memberToken
 let adminToken
+let taskWorkspaceId
 
 const dueDate = '2027-01-15'
 
@@ -78,6 +88,7 @@ async function createTask(token, overrides = {}) {
   return request(app)
     .post('/api/tasks')
     .set('Authorization', `Bearer ${token}`)
+    .set('X-Workspace-Id', taskWorkspaceId)
     .send({
       title: 'Jest integration task',
       description: 'Created by the automated test suite',
@@ -90,25 +101,25 @@ async function createTask(token, overrides = {}) {
 
 // Set up a completely isolated test database and test users.
 beforeAll(async () => {
- console.log('[SETUP 1] Connecting to MongoDB...')
+  console.log('[SETUP 1] Connecting to MongoDB...')
 
-try {
-  await mongoose.connect(testUri, {
-  serverSelectionTimeoutMS: 5000,
-  connectTimeoutMS: 5000,
-  runtimeAdapters: {
-    os: require('node:os'),
-  },
-})
+  try {
+    await mongoose.connect(testUri, {
+      serverSelectionTimeoutMS: 5000,
+      connectTimeoutMS: 5000,
+      runtimeAdapters: {
+        os: require('node:os'),
+      },
+    })
 
-  console.log('[SETUP 2] MongoDB connected.')
-  console.log('[SETUP INFO] Host:', mongoose.connection.host)
-  console.log('[SETUP INFO] Database:', mongoose.connection.name)
-} catch (error) {
-  console.error('[SETUP ERROR] MongoDB connection failed:')
-  console.error(error)
-  throw error
-}
+    console.log('[SETUP 2] MongoDB connected.')
+    console.log('[SETUP INFO] Host:', mongoose.connection.host)
+    console.log('[SETUP INFO] Database:', mongoose.connection.name)
+  } catch (error) {
+    console.error('[SETUP ERROR] MongoDB connection failed:')
+    console.error(error)
+    throw error
+  }
 
   // Verify the actual connected database before destructive operations.
   if (
@@ -125,8 +136,6 @@ try {
   await mongoose.connection.dropDatabase()
 
   console.log('[SETUP 4] Test database cleared.')
-
-  // Ensure indexes, including the unique email index, are ready.
   console.log('[SETUP 5] Initializing model indexes...')
 
   await Promise.all([
@@ -134,6 +143,8 @@ try {
     Task.init(),
     Session.init(),
     Activity.init(),
+    Workspace.init(),
+    WorkspaceMembership.init(),
   ])
 
   console.log('[SETUP 6] Model indexes initialized.')
@@ -161,11 +172,9 @@ try {
 
   // Authenticate both test users and obtain their tokens.
   const memberLogin = await login(MEMBER_EMAIL)
-
   console.log('[SETUP 8] Member login completed.')
 
   const adminLogin = await login(ADMIN_EMAIL)
-
   console.log('[SETUP 9] Administrator login completed.')
 
   if (memberLogin.status !== 200 || adminLogin.status !== 200) {
@@ -182,6 +191,32 @@ try {
   }
 
   console.log('[SETUP 10] Authentication setup completed.')
+
+  // Create a shared workspace for task authorization tests.
+  const taskWorkspace = await Workspace.create({
+    name: 'Task CRUD Test Workspace',
+    createdBy: member._id,
+    status: 'active',
+  })
+
+  taskWorkspaceId = taskWorkspace._id.toString()
+
+  await WorkspaceMembership.create([
+    {
+      workspaceId: taskWorkspace._id,
+      userId: member._id,
+      role: 'member',
+      status: 'active',
+    },
+    {
+      workspaceId: taskWorkspace._id,
+      userId: admin._id,
+      role: 'admin',
+      status: 'active',
+    },
+  ])
+
+  console.log('[SETUP 11] Task workspace and memberships created.')
 }, 30000)
 
 // Clean up only the approved local test database.
@@ -346,6 +381,7 @@ describe('Task CRUD API', () => {
     const response = await request(app)
       .get('/api/tasks')
       .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', taskWorkspaceId)
 
     expect(response.status).toBe(200)
     expect(response.body.success).toBe(true)
@@ -362,6 +398,7 @@ describe('Task CRUD API', () => {
     const response = await request(app)
       .get(`/api/tasks/${memberTaskId}`)
       .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', taskWorkspaceId)
 
     expect(response.status).toBe(200)
     expect(response.body.data._id).toBe(memberTaskId)
@@ -371,6 +408,7 @@ describe('Task CRUD API', () => {
     const response = await request(app)
       .patch(`/api/tasks/${memberTaskId}`)
       .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', taskWorkspaceId)
       .send({
         title: 'Updated Jest task',
         status: 'In Progress',
@@ -418,6 +456,7 @@ describe('Task CRUD API', () => {
     const response = await request(app)
       .get(`/api/tasks/${privateAdminTaskId}`)
       .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', taskWorkspaceId)
 
     expect(response.status).toBe(404)
   })
@@ -426,6 +465,7 @@ describe('Task CRUD API', () => {
     const response = await request(app)
       .get(`/api/tasks/${memberTaskId}`)
       .set('Authorization', `Bearer ${adminToken}`)
+      .set('X-Workspace-Id', taskWorkspaceId)
 
     expect(response.status).toBe(200)
     expect(response.body.data._id).toBe(memberTaskId)
@@ -435,6 +475,7 @@ describe('Task CRUD API', () => {
     const response = await request(app)
       .get('/api/tasks/invalid-id')
       .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', taskWorkspaceId)
 
     expect(response.status).toBe(400)
   })
@@ -443,6 +484,7 @@ describe('Task CRUD API', () => {
     const response = await request(app)
       .delete(`/api/tasks/${memberTaskId}`)
       .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', taskWorkspaceId)
 
     expect(response.status).toBe(200)
     expect(response.body.success).toBe(true)
@@ -456,5 +498,223 @@ describe('Task CRUD API', () => {
       .get('/api/tasks')
 
     expect(response.status).toBe(401)
+  })
+})
+
+describe('Workspace API', () => {
+  let memberWorkspaceId
+  let adminWorkspaceId
+
+  test('rejects unauthenticated workspace creation', async () => {
+    const response = await request(app)
+      .post('/api/workspaces')
+      .send({ name: 'Unauthorized Workspace' })
+
+    expect(response.status).toBe(401)
+  })
+
+  test('rejects invalid workspace names', async () => {
+    const response = await request(app)
+      .post('/api/workspaces')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ name: 'A' })
+
+    expect(response.status).toBe(400)
+    expect(response.body.success).toBe(false)
+  })
+
+  test('rejects unexpected workspace request properties', async () => {
+    const response = await request(app)
+      .post('/api/workspaces')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({
+        name: 'Unexpected Property Workspace',
+        createdBy: admin._id.toString(),
+        role: 'owner',
+      })
+
+    expect(response.status).toBe(400)
+  })
+
+  test('creates a workspace and grants its creator owner membership', async () => {
+    const response = await request(app)
+      .post('/api/workspaces')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .send({ name: 'Member Private Workspace' })
+
+    expect(response.status).toBe(201)
+    expect(response.body.success).toBe(true)
+    expect(response.body.data.workspace.name).toBe(
+      'Member Private Workspace'
+    )
+    expect(response.body.data.membership.role).toBe('owner')
+    expect(response.body.data.membership.status).toBe('active')
+
+    memberWorkspaceId = response.body.data.workspace._id
+
+    const membership = await WorkspaceMembership.findOne({
+      workspaceId: memberWorkspaceId,
+      userId: member._id,
+    })
+
+    expect(membership).not.toBeNull()
+    expect(membership.role).toBe('owner')
+    expect(membership.status).toBe('active')
+  })
+
+  test('creates a separate administrator workspace', async () => {
+    const response = await request(app)
+      .post('/api/workspaces')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Administrator Private Workspace' })
+
+    expect(response.status).toBe(201)
+
+    adminWorkspaceId = response.body.data.workspace._id
+  })
+
+  test('lists only workspaces belonging to the authenticated member', async () => {
+    const response = await request(app)
+      .get('/api/workspaces')
+      .set('Authorization', `Bearer ${memberToken}`)
+
+    expect(response.status).toBe(200)
+    expect(response.body.success).toBe(true)
+
+    expect(
+      response.body.data.some(
+        (workspace) => workspace._id === memberWorkspaceId
+      )
+    ).toBe(true)
+
+    expect(
+      response.body.data.some(
+        (workspace) => workspace._id === adminWorkspaceId
+      )
+    ).toBe(false)
+  })
+
+  test('allows an administrator to list their own workspace', async () => {
+    const response = await request(app)
+      .get('/api/workspaces')
+      .set('Authorization', `Bearer ${adminToken}`)
+
+    expect(response.status).toBe(200)
+
+    expect(
+      response.body.data.some(
+        (workspace) => workspace._id === adminWorkspaceId
+      )
+    ).toBe(true)
+  })
+
+  test('rejects current workspace access without a workspace header', async () => {
+    const response = await request(app)
+      .get('/api/workspaces/current')
+      .set('Authorization', `Bearer ${memberToken}`)
+
+    expect(response.status).toBe(400)
+    expect(response.body.message).toBe(
+      'X-Workspace-Id header is required'
+    )
+  })
+
+  test('rejects an invalid workspace header', async () => {
+    const response = await request(app)
+      .get('/api/workspaces/current')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', 'invalid-workspace-id')
+
+    expect(response.status).toBe(400)
+  })
+
+  test('allows an active workspace member to access the current workspace', async () => {
+    const response = await request(app)
+      .get('/api/workspaces/current')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', memberWorkspaceId)
+
+    expect(response.status).toBe(200)
+    expect(response.body.success).toBe(true)
+    expect(response.body.data.workspace._id).toBe(memberWorkspaceId)
+    expect(response.body.data.membership.role).toBe('owner')
+    expect(response.body.data.membership.status).toBe('active')
+  })
+
+  test('denies a global administrator who is not a workspace member', async () => {
+    const response = await request(app)
+      .get('/api/workspaces/current')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .set('X-Workspace-Id', memberWorkspaceId)
+
+    expect(response.status).toBe(404)
+    expect(response.body.success).toBe(false)
+  })
+
+  test('verifies active membership for the workspace owner', async () => {
+    const result = await getActiveWorkspaceMembership(
+      member._id.toString(),
+      memberWorkspaceId
+    )
+
+    expect(result).not.toBeNull()
+    expect(result.membership.role).toBe('owner')
+    expect(result.workspace._id.toString()).toBe(memberWorkspaceId)
+  })
+
+  test('denies a member access to another users workspace', async () => {
+    const result = await getActiveWorkspaceMembership(
+      member._id.toString(),
+      adminWorkspaceId
+    )
+
+    expect(result).toBeNull()
+  })
+
+  test('denies access to an invalid workspace identifier', async () => {
+    const result = await getActiveWorkspaceMembership(
+      member._id.toString(),
+      'invalid-workspace-id'
+    )
+
+    expect(result).toBeNull()
+  })
+
+  test('denies membership when the membership is suspended', async () => {
+    await WorkspaceMembership.updateOne(
+      {
+        workspaceId: memberWorkspaceId,
+        userId: member._id,
+      },
+      {
+        $set: { status: 'suspended' },
+      }
+    )
+
+    const accessResponse = await request(app)
+      .get('/api/workspaces/current')
+      .set('Authorization', `Bearer ${memberToken}`)
+      .set('X-Workspace-Id', memberWorkspaceId)
+
+    expect(accessResponse.status).toBe(404)
+    expect(accessResponse.body.success).toBe(false)
+
+    const result = await getActiveWorkspaceMembership(
+      member._id.toString(),
+      memberWorkspaceId
+    )
+
+    expect(result).toBeNull()
+
+    // Restore membership so the remaining test suite is unaffected.
+    await WorkspaceMembership.updateOne(
+      {
+        workspaceId: memberWorkspaceId,
+        userId: member._id,
+      },
+      {
+        $set: { status: 'active' },
+      }
+    )
   })
 })

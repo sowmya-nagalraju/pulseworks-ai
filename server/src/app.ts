@@ -10,6 +10,7 @@ import taskRoutes from './routes/taskRoutes.js'
 import userRoutes from './routes/userRoutes.js'
 import authRoutes from './routes/authRoutes.js'
 import aiRoutes from './routes/aiRoutes.js'
+import workspaceRoutes from './routes/workspaceRoutes.js'
 import chatRoutes from './routes/chatRoutes.js'
 import activityRoutes from './routes/activityRoutes.js'
 
@@ -17,6 +18,9 @@ import { notFoundMiddleware } from './middleware/notFoundMiddleware.js'
 import { errorMiddleware } from './middleware/errorMiddleware.js'
 
 const app = express()
+
+// Authenticated workspace API
+
 
 // Security headers
 app.use(helmet())
@@ -36,7 +40,11 @@ app.use(
       callback(error)
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: [
+  'Content-Type',
+  'Authorization',
+  'X-Workspace-Id',
+],
   })
 )
 
@@ -60,6 +68,9 @@ app.get('/api/health', (_req, res) => {
 
 // Authentication API routes
 app.use('/api/auth', authRoutes)
+
+// Workspace API routes
+app.use('/api/workspaces', workspaceRoutes)
 
 // Task API routes
 app.use('/api/tasks', taskRoutes)

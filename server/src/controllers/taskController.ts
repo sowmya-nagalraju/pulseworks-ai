@@ -4,6 +4,7 @@ import mongoose from 'mongoose'
 
 import { Task } from '../models/Task.js'
 import { User } from '../models/User.js'
+import { WorkspaceMembership } from '../models/WorkspaceMembership.js'
 
 import type {
   CreateTaskInput,
@@ -33,7 +34,6 @@ async function recordActivitySafely(
   try {
     await recordActivity(input)
   } catch (error) {
-    // Activity failures must not undo successful task operations.
     console.error('[Activity] Unable to record event:', error)
   }
 }
@@ -55,6 +55,7 @@ function getTaskRecipients(
 // CREATE TASK
 export const createTask: RequestHandler = async (req, res) => {
   const currentUser = req.user
+  const membership = req.workspaceMembership
 
   if (!currentUser) {
     res.status(401).json({
@@ -64,26 +65,51 @@ export const createTask: RequestHandler = async (req, res) => {
     return
   }
 
-  const taskData = req.body as CreateTaskInput
-
-  if (taskData.assignedTo && currentUser.role !== 'admin') {
+  if (!req.workspace || !membership) {
     res.status(403).json({
       success: false,
-      message: 'Only administrators can assign tasks',
+      message: 'Active workspace membership required',
+    })
+    return
+  }
+
+  const workspaceId = membership.workspaceId
+  const isWorkspaceAdmin =
+    membership.role === 'owner' ||
+    membership.role === 'admin'
+
+  const taskData = req.body as CreateTaskInput
+
+  if (taskData.assignedTo && !isWorkspaceAdmin) {
+    res.status(403).json({
+      success: false,
+      message: 'Only workspace owners and administrators can assign tasks',
     })
     return
   }
 
   if (taskData.assignedTo) {
-    const assignedUserExists = await User.exists({
-      _id: taskData.assignedTo,
-      isActive: true,
-    })
+    const assignedUserId = new mongoose.Types.ObjectId(
+      taskData.assignedTo
+    )
 
-    if (!assignedUserExists) {
+    const [assignedUserExists, activeMembershipExists] =
+      await Promise.all([
+        User.exists({
+          _id: assignedUserId,
+          isActive: true,
+        }),
+        WorkspaceMembership.exists({
+          workspaceId,
+          userId: assignedUserId,
+          status: 'active',
+        }),
+      ])
+
+    if (!assignedUserExists || !activeMembershipExists) {
       res.status(400).json({
         success: false,
-        message: 'Assigned user does not exist or is inactive',
+        message: 'Assigned user must be an active member of this workspace',
       })
       return
     }
@@ -98,6 +124,7 @@ export const createTask: RequestHandler = async (req, res) => {
     assigneeName: taskData.assigneeName,
     assignedTo: taskData.assignedTo ?? null,
     createdBy: currentUser._id,
+    workspaceId,
   })
 
   await recordActivitySafely({
@@ -123,6 +150,7 @@ export const createTask: RequestHandler = async (req, res) => {
 // GET ALL ACCESSIBLE TASKS
 export const getAllTasks: RequestHandler = async (req, res) => {
   const currentUser = req.user
+  const membership = req.workspaceMembership
 
   if (!currentUser) {
     res.status(401).json({
@@ -132,10 +160,22 @@ export const getAllTasks: RequestHandler = async (req, res) => {
     return
   }
 
+  if (!req.workspace || !membership) {
+    res.status(403).json({
+      success: false,
+      message: 'Active workspace membership required',
+    })
+    return
+  }
+
+  const workspaceId = membership.workspaceId
+
   const accessFilter =
-    currentUser.role === 'admin'
-      ? {}
+    membership.role === 'owner' ||
+    membership.role === 'admin'
+      ? { workspaceId }
       : {
+          workspaceId,
           $or: [
             { createdBy: currentUser._id },
             { assignedTo: currentUser._id },
@@ -157,11 +197,20 @@ export const getAllTasks: RequestHandler = async (req, res) => {
 export const getTaskById: RequestHandler = async (req, res) => {
   const taskId = req.params.id
   const currentUser = req.user
+  const membership = req.workspaceMembership
 
   if (!currentUser) {
     res.status(401).json({
       success: false,
       message: 'Authentication required',
+    })
+    return
+  }
+
+  if (!req.workspace || !membership) {
+    res.status(403).json({
+      success: false,
+      message: 'Active workspace membership required',
     })
     return
   }
@@ -174,10 +223,14 @@ export const getTaskById: RequestHandler = async (req, res) => {
     return
   }
 
+  const workspaceId = membership.workspaceId
+
   const accessFilter =
-    currentUser.role === 'admin'
-      ? {}
+    membership.role === 'owner' ||
+    membership.role === 'admin'
+      ? { workspaceId }
       : {
+          workspaceId,
           $or: [
             { createdBy: currentUser._id },
             { assignedTo: currentUser._id },
@@ -207,11 +260,20 @@ export const getTaskById: RequestHandler = async (req, res) => {
 export const updateTask: RequestHandler = async (req, res) => {
   const taskId = req.params.id
   const currentUser = req.user
+  const membership = req.workspaceMembership
 
   if (!currentUser) {
     res.status(401).json({
       success: false,
       message: 'Authentication required',
+    })
+    return
+  }
+
+  if (!req.workspace || !membership) {
+    res.status(403).json({
+      success: false,
+      message: 'Active workspace membership required',
     })
     return
   }
@@ -224,39 +286,18 @@ export const updateTask: RequestHandler = async (req, res) => {
     return
   }
 
+  const workspaceId = membership.workspaceId
+  const isWorkspaceAdmin =
+    membership.role === 'owner' ||
+    membership.role === 'admin'
+
   const updates = req.body as UpdateTaskInput
 
-  if (
-    currentUser.role !== 'admin' &&
-    updates.assignedTo &&
-    updates.assignedTo !== null
-  ) {
-    res.status(403).json({
-      success: false,
-      message: 'Only administrators can assign tasks',
-    })
-    return
-  }
-
-  if (updates.assignedTo) {
-    const assignedUserExists = await User.exists({
-      _id: updates.assignedTo,
-      isActive: true,
-    })
-
-    if (!assignedUserExists) {
-      res.status(400).json({
-        success: false,
-        message: 'Assigned user does not exist or is inactive',
-      })
-      return
-    }
-  }
-
   const accessFilter =
-    currentUser.role === 'admin'
-      ? {}
+    isWorkspaceAdmin
+      ? { workspaceId }
       : {
+          workspaceId,
           $or: [
             { createdBy: currentUser._id },
             { assignedTo: currentUser._id },
@@ -274,6 +315,46 @@ export const updateTask: RequestHandler = async (req, res) => {
       message: 'Task not found',
     })
     return
+  }
+
+  // Members may unassign a task, but cannot assign it to someone.
+  if (
+    !isWorkspaceAdmin &&
+    updates.assignedTo &&
+    updates.assignedTo !== null
+  ) {
+    res.status(403).json({
+      success: false,
+      message: 'Only workspace owners and administrators can assign tasks',
+    })
+    return
+  }
+
+  if (updates.assignedTo) {
+    const assignedUserId = new mongoose.Types.ObjectId(
+      updates.assignedTo
+    )
+
+    const [assignedUserExists, activeMembershipExists] =
+      await Promise.all([
+        User.exists({
+          _id: assignedUserId,
+          isActive: true,
+        }),
+        WorkspaceMembership.exists({
+          workspaceId,
+          userId: assignedUserId,
+          status: 'active',
+        }),
+      ])
+
+    if (!assignedUserExists || !activeMembershipExists) {
+      res.status(400).json({
+        success: false,
+        message: 'Assigned user must be an active member of this workspace',
+      })
+      return
+    }
   }
 
   const task = await Task.findOneAndUpdate(
@@ -318,7 +399,6 @@ export const updateTask: RequestHandler = async (req, res) => {
     currentUser._id.toString()
   )
 
-  // Include the previous assignee when a task is reassigned or unassigned.
   if (assignmentChanged && existingTask.assignedTo) {
     recipientIds.push(existingTask.assignedTo.toString())
   }
@@ -343,11 +423,20 @@ export const updateTask: RequestHandler = async (req, res) => {
 export const deleteTask: RequestHandler = async (req, res) => {
   const taskId = req.params.id
   const currentUser = req.user
+  const membership = req.workspaceMembership
 
   if (!currentUser) {
     res.status(401).json({
       success: false,
       message: 'Authentication required',
+    })
+    return
+  }
+
+  if (!req.workspace || !membership) {
+    res.status(403).json({
+      success: false,
+      message: 'Active workspace membership required',
     })
     return
   }
@@ -360,10 +449,14 @@ export const deleteTask: RequestHandler = async (req, res) => {
     return
   }
 
+  const workspaceId = membership.workspaceId
+
   const accessFilter =
-    currentUser.role === 'admin'
-      ? {}
+    membership.role === 'owner' ||
+    membership.role === 'admin'
+      ? { workspaceId }
       : {
+          workspaceId,
           $or: [
             { createdBy: currentUser._id },
             { assignedTo: currentUser._id },

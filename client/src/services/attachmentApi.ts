@@ -1,5 +1,5 @@
 
-import { getSessionToken } from './authSession'
+import { createWorkspaceHeaders } from './workspaceHeaders'
 
 export interface TaskAttachment {
   url: string
@@ -23,28 +23,19 @@ const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api'
 
 export async function uploadTaskAttachment(
+  workspaceId: string,
   taskId: string,
   file: File
 ): Promise<TaskAttachment> {
   const formData = new FormData()
   formData.append('file', file)
 
-  const headers = new Headers({
-    Accept: 'application/json',
-  })
-
-  const token = getSessionToken()
-
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`)
-  }
-
   const response = await fetch(
     `${API_BASE_URL}/tasks/${taskId}/attachments`,
     {
       method: 'POST',
       credentials: 'omit',
-      headers,
+      headers: createWorkspaceHeaders(workspaceId),
       body: formData,
     }
   )

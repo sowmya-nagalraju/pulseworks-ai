@@ -20,6 +20,7 @@ export interface ITask {
   assigneeName: string
   assignedTo?: Types.ObjectId | null
   createdBy?: Types.ObjectId | null
+  workspaceId?: Types.ObjectId
   createdAt?: Date
   updatedAt?: Date
 }
@@ -110,6 +111,11 @@ const taskSchema = new Schema<ITask>(
       type: Schema.Types.ObjectId,
       ref: 'User',
       default: null,
+    },
+        workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Workspace',
+      index: true,
     },
   },
   {
