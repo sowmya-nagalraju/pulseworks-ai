@@ -4,16 +4,32 @@ import mongoose from 'mongoose'
 import multer from 'multer'
 import { OpenRouterError } from '../services/openRouterService.js'
 
+function sanitizeProviderMessage(
+  value?: string
+): string | undefined {
+  if (!value) return undefined
+
+  return value
+    .replace(/Bearer\s+[^\s"'`]+/gi, 'Bearer [REDACTED]')
+    .replace(/sk-or-v1-[A-Za-z0-9_-]+/gi, '[REDACTED_API_KEY]')
+    .replace(/\b[A-Fa-f0-9]{64}\b/g, '[REDACTED_TOKEN]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .slice(0, 240)
+}
+
 export const errorMiddleware: ErrorRequestHandler = (
   error,
   _req,
   res,
   _next
 ): void => {
-    if (error instanceof OpenRouterError) {
+  if (error instanceof OpenRouterError) {
     console.error('[OpenRouter provider diagnostic]', {
       applicationStatus: error.statusCode,
       providerStatus: error.providerStatusCode ?? 'unavailable',
+      providerMessage: sanitizeProviderMessage(
+        error.providerMessage
+      ) ?? 'unavailable',
     })
   }
   let statusCode =
@@ -68,15 +84,21 @@ export const errorMiddleware: ErrorRequestHandler = (
     statusCode = 400
     message = 'Invalid resource identifier or value.'
   }
+// Duplicate MongoDB records
+if (
+  error instanceof mongoose.mongo.MongoServerError &&
+  error.code === 11000
+) {
+  console.error('[MongoDB duplicate key diagnostic]', {
+    collection: error.message.match(/collection:\s+(\S+)/)?.[1] ?? 'unknown',
+    index: error.message.match(/index:\s+(\S+)/)?.[1] ?? 'unknown',
+    keyPattern: error.keyPattern,
+    keyValue: error.keyValue,
+  })
 
-  // Duplicate MongoDB records
-  if (
-    error instanceof mongoose.mongo.MongoServerError &&
-    error.code === 11000
-  ) {
-    statusCode = 409
-    message = 'A record with this unique value already exists.'
-  }
+  statusCode = 409
+  message = 'A record with this unique value already exists.'
+}
 
   // Malformed JSON request bodies
   if (

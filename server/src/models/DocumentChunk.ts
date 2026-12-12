@@ -1,7 +1,7 @@
 
 import { Schema, model, Types } from 'mongoose'
 
-export const DOCUMENT_EMBEDDING_DIMENSIONS = 1536
+export const DOCUMENT_EMBEDDING_DIMENSIONS = 384
 
 export interface IDocumentChunk {
   workspaceId: Types.ObjectId
@@ -63,7 +63,7 @@ const documentChunkSchema = new Schema<IDocumentChunk>(
               Number.isFinite(value)
           ),
         message:
-          'Embedding must contain exactly 1536 finite numeric values.',
+          'Embedding must contain exactly 384 finite numeric values.',
       },
     },
   },

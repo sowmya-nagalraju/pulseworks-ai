@@ -740,10 +740,26 @@ The document processing or search service is temporarily unavailable. Please ret
                             </span>
                           </div>
 
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                            <CheckCircle2 size={14} />
-                            {document.chunkCount} chunks indexed
-                          </span>
+<span
+  className={`inline-flex items-center gap-1 text-xs font-semibold ${
+    document.status === 'ready'
+      ? 'text-emerald-700'
+      : document.status === 'failed'
+        ? 'text-red-600'
+        : 'text-amber-600'
+  }`}
+>
+  {document.status === 'ready' ? (
+    <>
+      <CheckCircle2 size={14} />
+      {document.chunkCount} chunks indexed
+    </>
+  ) : document.status === 'failed' ? (
+    'Upload failed'
+  ) : (
+    'Processing...'
+  )}
+</span>
                         </div>
                       ))}
                     </div>

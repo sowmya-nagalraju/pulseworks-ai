@@ -27,7 +27,8 @@ export class OpenRouterError extends Error {
   constructor(
     message: string,
     public readonly statusCode: number,
-    public readonly providerStatusCode?: number
+    public readonly providerStatusCode?: number,
+    public readonly providerMessage?: string
   ) {
     super(message)
     this.name = 'OpenRouterError'
